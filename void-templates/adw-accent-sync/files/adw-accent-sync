@@ -1,0 +1,59 @@
+#!/bin/sh
+# Keep GTK3 theme, GTK3 accent and the icon theme in step with org.gnome.desktop.interface
+S=org.gnome.desktop.interface
+DIR=${XDG_CONFIG_HOME:-$HOME/.config}/gtk-3.0
+
+get() {
+	gsettings get $S "$1" | tr -d "'"
+}
+
+hex() {
+	case $1 in
+	teal) echo '#2190a4' ;;
+	green) echo '#3a944a' ;;
+	yellow) echo '#c88800' ;;
+	orange) echo '#ed5b00' ;;
+	red) echo '#e62d42' ;;
+	pink) echo '#d56199' ;;
+	purple) echo '#9141ac' ;;
+	slate) echo '#6f8396' ;;
+	*) echo '#3584e4' ;;
+	esac
+}
+
+apply() {
+	accent=$(get accent-color)
+
+	# adw-gtk3 reads accent_bg_color, gtk.css imports our file so user rules stay
+	mkdir -p "$DIR"
+	printf '@define-color accent_bg_color %s;\n' "$(hex "$accent")" > "$DIR/adw-accent.css.tmp" &&
+		mv "$DIR/adw-accent.css.tmp" "$DIR/adw-accent.css"
+	if ! grep -qs 'adw-accent.css' "$DIR/gtk.css"; then
+		{ echo '@import url("adw-accent.css");'; cat "$DIR/gtk.css" 2>/dev/null || :; } > "$DIR/gtk.css.tmp" &&
+			mv "$DIR/gtk.css.tmp" "$DIR/gtk.css"
+	fi
+
+	# GTK3 has no dark preference, pick the theme variant, leave other themes alone
+	case $(get gtk-theme) in
+	Adwaita | adw-gtk3 | adw-gtk3-dark)
+		if [ "$(get color-scheme)" = prefer-dark ]; then theme=adw-gtk3-dark; else theme=adw-gtk3; fi
+		[ "$(get gtk-theme)" = "$theme" ] || gsettings set $S gtk-theme "$theme"
+		;;
+	esac
+
+	# Accent icons, only when the user runs one of the Adwaita themes
+	case $(get icon-theme) in
+	Adwaita | MoreWaita | Adwaita-*)
+		icons=Adwaita-${accent:-blue}
+		[ -d "/usr/share/icons/$icons" ] || icons=Adwaita-blue
+		[ "$(get icon-theme)" = "$icons" ] || gsettings set $S icon-theme "$icons"
+		;;
+	esac
+}
+
+apply
+gsettings monitor $S | while read -r key _; do
+	case $key in
+	accent-color: | color-scheme:) apply ;;
+	esac
+done

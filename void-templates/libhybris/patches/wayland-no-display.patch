@@ -1,0 +1,17 @@
+--- a/hybris/egl/platforms/wayland/eglplatform_wayland.cpp	2026-10-21 03:37:11.642434444 +0200
++++ b/hybris/egl/platforms/wayland/eglplatform_wayland.cpp	2026-10-21 03:37:11.655052591 +0200
+@@ -140,8 +140,13 @@
+ 
+ extern "C" _EGLDisplay *waylandws_GetDisplay(EGLNativeDisplayType display)
+ {
++	wl_display *wl_dpy = display ? (wl_display *)display : wl_display_connect(NULL);
++	// No compositor to connect to (e.g. a console session): report no display instead of crashing
++	if (!wl_dpy)
++		return NULL;
++
+ 	WaylandDisplay *wdpy = new WaylandDisplay;
+-	wdpy->wl_dpy = display ? (wl_display *)display : wl_display_connect(NULL);
++	wdpy->wl_dpy = wl_dpy;
+ 	wdpy->wlegl = NULL;
+ 	wdpy->queue = wl_display_create_queue(wdpy->wl_dpy);
+ 	wdpy->registry = wl_display_get_registry(wdpy->wl_dpy);

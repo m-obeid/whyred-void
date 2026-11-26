@@ -1,0 +1,22 @@
+Decode into system memory unless downstream only accepts Android queue buffers
+
+--- a/gst/droidcodec/gstdroidvdec.c	2026-10-21 17:46:47.931024679 +0200
++++ b/gst/droidcodec/gstdroidvdec.c	2026-10-21 17:46:47.946264607 +0200
+@@ -1138,12 +1138,17 @@
+ 
+   dec->use_hardware_buffers = FALSE;
+ 
++  /* Only use queue buffers when downstream takes nothing else (droideglsink): sinks that accept
++   * anything, such as fakesink or appsink, get no frames from some HAL formats that way */
+   count = gst_caps_get_size (caps);
+   for (i = 0; i < count; ++i) {
+     features = gst_caps_get_features (caps, i);
+     if (gst_caps_features_contains
+         (features, GST_CAPS_FEATURE_MEMORY_DROID_MEDIA_QUEUE_BUFFER)) {
+       dec->use_hardware_buffers = TRUE;
++    } else {
++      dec->use_hardware_buffers = FALSE;
++      break;
+     }
+   }
+ 

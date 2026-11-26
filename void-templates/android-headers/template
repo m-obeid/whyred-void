@@ -1,0 +1,15 @@
+# Template file for 'android-headers'
+pkgname=android-headers
+version=11.0.0.2
+revision=1
+_commit=7438d904e9db7d66e9da4e726bbeeb077d74f610
+short_desc="Android API 30 headers for building libhybris (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="Apache-2.0"
+homepage="https://github.com/droidian/android-headers-30"
+distfiles="https://github.com/droidian/android-headers-30/archive/${_commit}.tar.gz"
+checksum=61b08ce2d78c39d2d356297cf2b1e028ac6ec0b1e32b49564762b7d938f11c0d
+
+do_install() {
+	make DESTDIR=${DESTDIR} PREFIX=/usr install
+}

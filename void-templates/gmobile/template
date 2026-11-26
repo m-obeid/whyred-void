@@ -1,0 +1,26 @@
+# Template file for 'gmobile'
+pkgname=gmobile
+version=0.5.0
+revision=1
+build_style=meson
+build_helper=gir
+configure_args="-Dexamples=false -Dtests=false -Dgtk_doc=false -Dman=false -Dvapi=false"
+hostmakedepends="pkg-config glib-devel gobject-introspection"
+makedepends="glib-devel json-glib-devel libgudev-devel"
+short_desc="Functions useful in mobile related, glib based projects"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://gitlab.gnome.org/World/Phosh/gmobile"
+distfiles="https://sources.phosh.mobi/releases/gmobile/gmobile-${version}.tar.xz"
+checksum=f31edab629a6237b68b259f2a82da3a85ac053b6625bfb22d2f4fc8378c31774
+
+gmobile-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} glib-devel json-glib-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+		vmove usr/share/gir-1.0
+	}
+}

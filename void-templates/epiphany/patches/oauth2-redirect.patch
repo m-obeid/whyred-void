@@ -1,0 +1,40 @@
+--- a/src/ephy-window.c	2026-10-21 06:40:19.914529587 +0200
++++ b/src/ephy-window.c	2026-10-21 06:57:02.535941098 +0200
+@@ -2057,6 +2057,23 @@
+ }
+ 
+ static gboolean
++is_oauth2_redirect (const char *uri)
++{
++  g_autofree char *scheme = g_uri_parse_scheme (uri);
++  g_autofree char *type = NULL;
++  g_autoptr (GAppInfo) app = NULL;
++
++  /* GNOME Online Accounts finishes sign-in by redirecting to a custom scheme without a user gesture */
++  if (!scheme)
++    return FALSE;
++
++  type = g_strconcat ("x-scheme-handler/", scheme, NULL);
++  app = g_app_info_get_default_for_type (type, FALSE);
++
++  return app && g_strcmp0 (g_app_info_get_id (app), "org.gnome.OnlineAccounts.OAuth2.desktop") == 0;
++}
++
++static gboolean
+ decide_navigation_policy (WebKitWebView            *web_view,
+                           WebKitPolicyDecision     *decision,
+                           WebKitPolicyDecisionType  decision_type,
+@@ -2083,7 +2100,12 @@
+      * requests unless the user has actually interacted with the website. (This
+      * corresponds roughly to "transient activation" in the HTML standard.)
+      */
+-    if (webkit_navigation_action_is_user_gesture (navigation_action)) {
++    if (is_oauth2_redirect (uri)) {
++      /* Pass the URI string as is, GFile would rewrite "scheme:/path" to "scheme:///path" */
++      g_autoptr (GError) error = NULL;
++      if (!g_app_info_launch_default_for_uri (uri, NULL, &error))
++        g_warning ("Failed to open OAuth2 redirect %s: %s", uri, error->message);
++    } else if (webkit_navigation_action_is_user_gesture (navigation_action)) {
+       /* Additional user interaction is required to prevent malicious websites
+        * from launching URL handler application's on the user's computer without
+        * explicit user consent. Notably, websites can download malicious files

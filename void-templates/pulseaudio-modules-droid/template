@@ -1,0 +1,35 @@
+# Template file for 'pulseaudio-modules-droid'
+pkgname=pulseaudio-modules-droid
+version=14.2.103
+revision=2
+_commit=935726a4390dd61a81336a4185ed7fc4ea915699
+# Must match Void's pulseaudio exactly, the modules use the internal pulsecore API
+_pa_version=16.1
+build_style=meson
+configure_args="-Dmodlibexecdir=/usr/lib/pulseaudio/modules"
+hostmakedepends="pkg-config"
+makedepends="pulseaudio-devel libhybris-devel android-headers expat-devel
+ eudev-libudev-devel libevdev-devel libltdl-devel"
+depends="pulseaudio>=${_pa_version}_1 pulseaudio<${_pa_version}.1"
+short_desc="PulseAudio modules for Android audio HALs through libhybris (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://github.com/droidian/pulseaudio-modules-droid-modern"
+distfiles="https://github.com/droidian/pulseaudio-modules-droid-modern/archive/${_commit}.tar.gz
+ https://freedesktop.org/software/pulseaudio/releases/pulseaudio-${_pa_version}.tar.xz"
+checksum="d5996d66e45380abcb67ea6280223d2c566b4b30ced33c52205340d752ef8d16
+ 8eef32ce91d47979f95fd9a935e738cd7eb7463430dabc72863251751e504ae4"
+skip_extraction="pulseaudio-${_pa_version}.tar.xz"
+archs="aarch64"
+
+post_extract() {
+	vsrcextract -C pa-src "pulseaudio-${_pa_version}.tar.xz"
+	echo "${version}" > .tarball-version
+	# Upstream pulseaudio installs no pulsecore.pc, point at its source headers
+	# and the private libraries Void ships in /usr/lib/pulseaudio
+	# pulseaudio only loads modules reporting exactly its own version
+	vsed -i meson.build \
+		-e "s|^cdata.set_quoted('PACKAGE_VERSION', pa_version_str)|cdata.set_quoted('PACKAGE_VERSION', '${_pa_version}')|" \
+		-e "s|^cdata.set_quoted('VERSION', pa_version_str)|cdata.set_quoted('VERSION', '${_pa_version}')|"
+	vsed -i meson.build -e "s|^pulsecore_dep = dependency('pulsecore'.*|pulsecore_dep = declare_dependency(include_directories : include_directories('pa-src/src'), link_args : ['-L${XBPS_CROSS_BASE}/usr/lib/pulseaudio', '-lpulsecore-${_pa_version}', '-lpulsecommon-${_pa_version}'], dependencies : dependency('libpulse'))|"
+}

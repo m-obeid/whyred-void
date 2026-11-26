@@ -1,0 +1,195 @@
+#!/usr/bin/python3
+# Publish the Android cameras as PipeWire camera sources, running one only while a client is linked
+import json
+import subprocess
+import sys
+
+import gi
+
+gi.require_version("Gst", "1.0")
+from gi.repository import Gio, GLib, Gst
+
+# Snapshot encodes at a fixed 2 Mbit/s in software, 1080p looks blocky and stalls the preview
+WIDTH, HEIGHT, FPS = 1280, 720, 20
+POLL_MS = 500
+# Polls without a link before the camera stops, clients relink briefly when they reconfigure
+IDLE_POLLS = 6
+# Polls to wait after closing a camera, Android fails to reopen one right away
+REOPEN_POLLS = 4
+
+# whyred: device 0 is the main rear camera, 1 the front camera
+CAMERAS = [
+    {"device": 0, "name": "whyred-camera-rear", "description": "Phone rear camera", "location": "back"},
+    {"device": 1, "name": "whyred-camera-front", "description": "Phone front camera", "location": "front"},
+]
+
+
+def log(*args):
+    print("whyred-camera-pipewire:", *args, flush=True)
+
+
+def screen_rotation(display_config):
+    """Rotation of the built-in panel in degrees, from Phosh's DisplayConfig"""
+    try:
+        state = display_config.call_sync("GetCurrentState", None, Gio.DBusCallFlags.NONE, 1000, None)
+        logical_monitors = state.unpack()[2]
+        return {0: 0, 1: 90, 2: 180, 3: 270}.get(logical_monitors[0][3], 0)
+    except (GLib.Error, IndexError, TypeError):
+        return 0
+
+
+class Camera:
+    def __init__(self, info):
+        self.info = info
+        self.channel = info["name"]
+        self.camera = None
+        self.rotation = None
+        self.idle = 0
+        # intervideosrc keeps the node alive with black frames while the camera is off
+        self.node = Gst.parse_launch(
+            f"intervideosrc channel={self.channel} ! videoconvert ! capsfilter name=caps "
+            "! pipewiresink mode=provide name=pw")
+        props = Gst.Structure.new_empty("props")
+        for key, value in {
+            "media.class": "Video/Source",
+            "media.role": "Camera",
+            "node.name": info["name"],
+            "node.description": info["description"],
+            # Snapshot mirrors cameras unless they report a rear location, as libcamera ones do
+            "api.libcamera.location": info["location"],
+            "camera.location": info["location"],
+        }.items():
+            props.set_value(key, value)
+        self.node.get_by_name("pw").set_property("stream-properties", props)
+        self.caps = self.node.get_by_name("caps")
+        # Counts frames entering pipewiresink, which blocks while it has no free buffer
+        self.frames = 0
+        self.caps.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, self.on_frame)
+
+    def on_frame(self, _pad, _info):
+        self.frames += 1
+        return Gst.PadProbeReturn.OK
+
+    def reset_node(self):
+        """Restart the node pipeline, the pool gets back buffers a stalled client never returned"""
+        log("resetting node", self.info["name"])
+        self.node.set_state(Gst.State.NULL)
+        self.frames = 0
+        self.node.set_state(Gst.State.PLAYING)
+
+    def frame_rotation(self, screen):
+        # The rear sensor is mounted at 90 degrees, the front one at 270 and faces the other way
+        if self.info["location"] == "front":
+            return (270 + screen) % 360
+        return (90 - screen) % 360
+
+    def flip_method(self):
+        # GstVideoOrientationMethod: 0 identity, 1 90r, 2 180, 3 90l
+        return {0: 0, 90: 1, 180: 2, 270: 3}[self.rotation]
+
+    def set_screen_rotation(self, screen, linked):
+        rotation = self.frame_rotation(screen)
+        # pipewiresink cannot renegotiate a linked stream, so a new rotation waits for the next client
+        if rotation == self.rotation or (linked and self.rotation is not None):
+            return
+        self.rotation = rotation
+        w, h = (HEIGHT, WIDTH) if rotation in (90, 270) else (WIDTH, HEIGHT)
+        self.caps.set_property("caps", Gst.Caps.from_string(
+            f"video/x-raw,format=I420,width={w},height={h},framerate={FPS}/1"))
+        if self.node.current_state != Gst.State.PLAYING:
+            self.node.set_state(Gst.State.PLAYING)
+
+    def start(self):
+        log("client linked, starting", self.info["name"])
+        # videoflip fails on NV21, so rotate after converting
+        self.camera = Gst.parse_launch(
+            f"droidcamsrc name=src camera-device={self.info['device']} mode=2 src.vfsrc "
+            f"! video/x-raw,width={WIDTH},height={HEIGHT} ! queue leaky=downstream max-size-buffers=2 "
+            "! videoconvert ! video/x-raw,format=I420 ! videoflip name=flip "
+            f"! intervideosink channel={self.channel}")
+        self.camera.get_by_name("flip").set_property("video-direction", self.flip_method())
+        self.camera.get_bus().add_signal_watch()
+        self.camera.get_bus().connect("message::error", self.on_error)
+        self.camera.set_state(Gst.State.PLAYING)
+
+    def stop(self):
+        if not self.camera:
+            return
+        log("stopping", self.info["name"])
+        self.camera.get_bus().remove_signal_watch()
+        self.camera.set_state(Gst.State.NULL)
+        self.camera = None
+
+    def on_error(self, _bus, msg):
+        err, _debug = msg.parse_error()
+        # Another app (such as whyred-camera) may hold the camera, poll retries while a client is linked
+        log("camera error:", err.message)
+        self.stop()
+
+
+class CameraSources:
+    def __init__(self):
+        self.display_config = Gio.DBusProxy.new_for_bus_sync(
+            Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None,
+            "org.gnome.Mutter.DisplayConfig", "/org/gnome/Mutter/DisplayConfig",
+            "org.gnome.Mutter.DisplayConfig", None)
+        self.cameras = [Camera(info) for info in CAMERAS]
+        self.cooldown = 0
+        screen = screen_rotation(self.display_config)
+        for cam in self.cameras:
+            cam.set_screen_rotation(screen, False)
+        GLib.timeout_add(POLL_MS, self.poll)
+
+    def linked_nodes(self):
+        """Names of our nodes that have a PipeWire link to a client"""
+        try:
+            objects = json.loads(subprocess.run(["pw-dump"], capture_output=True, check=True).stdout)
+        except (subprocess.CalledProcessError, json.JSONDecodeError, FileNotFoundError):
+            return set()
+        names = {o["id"]: o.get("info", {}).get("props", {}).get("node.name")
+                 for o in objects if o.get("type") == "PipeWire:Interface:Node"}
+        return {names.get(o.get("info", {}).get("output-node-id"))
+                for o in objects if o.get("type") == "PipeWire:Interface:Link"}
+
+    def poll(self):
+        linked = self.linked_nodes()
+        screen = screen_rotation(self.display_config)
+        for cam in self.cameras:
+            cam.set_screen_rotation(screen, cam.info["name"] in linked)
+
+        for cam in self.cameras:
+            frames, cam.frames = cam.frames, 0
+            if cam.info["name"] in linked and frames == 0:
+                log("no frames sent to", cam.info["name"], "in the last poll")
+            if not cam.camera:
+                # A client that stalled and left keeps the pool empty until the node restarts
+                if frames == 0 and cam.info["name"] not in linked:
+                    cam.reset_node()
+                continue
+            cam.idle = 0 if cam.info["name"] in linked else cam.idle + 1
+            # A client switching cameras links the other node, no need to wait for a relink
+            switched = any(other.info["name"] in linked for other in self.cameras if other is not cam)
+            if cam.idle >= IDLE_POLLS or (cam.idle and switched):
+                cam.stop()
+                self.cooldown = REOPEN_POLLS
+
+        if self.cooldown:
+            self.cooldown -= 1
+            return True
+        # Android opens one camera at a time
+        if not any(cam.camera for cam in self.cameras):
+            for cam in self.cameras:
+                if cam.info["name"] in linked:
+                    cam.idle = 0
+                    cam.start()
+                    break
+        return True
+
+
+if __name__ == "__main__":
+    Gst.init(None)
+    CameraSources()
+    try:
+        GLib.MainLoop().run()
+    except KeyboardInterrupt:
+        sys.exit(0)

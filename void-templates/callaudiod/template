@@ -1,0 +1,24 @@
+# Template file for 'callaudiod'
+pkgname=callaudiod
+version=0.1.10
+revision=1
+_commit=65b1bbdf65e19111b68956e32cba5b5a009abe36
+build_style=meson
+hostmakedepends="pkg-config glib-devel"
+makedepends="glib-devel alsa-lib-devel pulseaudio-devel"
+short_desc="Daemon for dealing with audio routing during phone calls, with droid support (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/callaudiod"
+distfiles="https://github.com/droidian/callaudiod/archive/${_commit}.tar.gz"
+checksum=9d4db60537cd6e8f3ce617bd9d8dc8e7eba0397084be3c0ba28d2bfdc41c1f19
+
+callaudiod-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} glib-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+	}
+}

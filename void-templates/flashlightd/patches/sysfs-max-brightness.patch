@@ -1,0 +1,44 @@
+Write max_brightness when on, and let the device node list replace the defaults
+
+--- a/src/flashlightd.vala	2026-10-21 07:57:59.216930965 +0200
++++ b/src/flashlightd.vala	2026-10-21 07:57:59.232385337 +0200
+@@ -96,7 +96,7 @@
+                     if (file.query_exists()) {
+                         try {
+                             var out_stream = file.replace(null, false, FileCreateFlags.NONE, null);
+-                            out_stream.write_all(Brightness.to_string().data, null);
++                            out_stream.write_all(sysfs_value(path).data, null);
+                             out_stream.close();
+                         } catch (Error e) {
+                             // some paths might throw an error because of permissions we just want to ignore those
+@@ -107,6 +107,21 @@
+         }
+     }
+ 
++    // Phosh only sends 0 or 1, so switch the LED fully on instead of to its lowest step
++    private string sysfs_value (string path) {
++        if (Brightness <= 0)
++            return "0";
++
++        var max_path = Path.build_filename (Path.get_dirname (path), "max_brightness");
++        try {
++            string max;
++            FileUtils.get_contents (max_path, out max);
++            return max.strip ();
++        } catch (Error e) {
++            return Brightness.to_string ();
++        }
++    }
++
+     private void send_property_change (ParamSpec p) {
+         var builder = new VariantBuilder (VariantType.ARRAY);
+         var invalid_builder = new VariantBuilder (new VariantType ("as"));
+@@ -186,6 +201,8 @@
+             file.load_contents (null, out content, out etag_out);
+             var raw_content = (string) content;
+             string[] new_nodes = raw_content.split(",");
++            // A device list replaces the defaults, some of those nodes fire the flash strobe
++            FlashlightServer.sysfs_path = new List<string>();
+             foreach (string node in new_nodes) {
+                 string trimmed_node = node.strip();
+ 

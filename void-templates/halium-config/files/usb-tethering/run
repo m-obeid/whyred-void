@@ -1,0 +1,4 @@
+#!/bin/sh
+# USB network gadget with DHCP, phone at 10.15.19.82
+exec 2>&1
+exec /usr/libexec/halium-config/usb-tethering

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Log the phone user into Phosh through greetd once hwcomposer is up
+exec 2>&1
+sv check android-hwcomposer >/dev/null || exit 1
+sv check dbus >/dev/null || exit 1
+exec greetd --config /etc/greetd/phosh.toml

@@ -1,0 +1,83 @@
+whyred: report an undefined current extent for Wayland surfaces, Android reports the 1x1 placeholder window
+
+--- a/hybris/vulkan/vulkan.c	2026-10-21 22:30:23.401193873 +0200
++++ b/hybris/vulkan/vulkan.c	2026-10-21 22:30:45.479490626 +0200
+@@ -122,8 +122,51 @@
+ {
+     ws_vkDestroySurfaceKHR(instance, surface, pAllocator);
+ }
++
++/* whyred: Android reports the size of the window, which is the 1x1 placeholder from
++ * vkCreateWaylandSurfaceKHR. Wayland surfaces have no size of their own, so report an
++ * undefined current extent and let the app pick one, the swapchain resizes the buffers */
++static void wayland_fix_current_extent(VkSurfaceCapabilitiesKHR* caps)
++{
++    if (caps->currentExtent.width == 1 && caps->currentExtent.height == 1) {
++        caps->currentExtent.width = 0xFFFFFFFF;
++        caps->currentExtent.height = 0xFFFFFFFF;
++    }
++}
++
++VkResult vkGetPhysicalDeviceSurfaceCapabilitiesKHR(VkPhysicalDevice physicalDevice, VkSurfaceKHR surface, VkSurfaceCapabilitiesKHR* pSurfaceCapabilities)
++{
++    static PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR real = NULL;
++    VkResult result;
++
++    if (real == NULL) {
++        if (!vulkan_handle) _init_androidvulkan();
++        real = (PFN_vkGetPhysicalDeviceSurfaceCapabilitiesKHR) android_dlsym(vulkan_handle, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR");
++    }
++    result = real(physicalDevice, surface, pSurfaceCapabilities);
++    if (result == VK_SUCCESS)
++        wayland_fix_current_extent(pSurfaceCapabilities);
++    return result;
++}
++
++VkResult vkGetPhysicalDeviceSurfaceCapabilities2KHR(VkPhysicalDevice physicalDevice, const VkPhysicalDeviceSurfaceInfo2KHR* pSurfaceInfo, VkSurfaceCapabilities2KHR* pSurfaceCapabilities)
++{
++    static PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR real = NULL;
++    VkResult result;
++
++    if (real == NULL) {
++        if (!vulkan_handle) _init_androidvulkan();
++        real = (PFN_vkGetPhysicalDeviceSurfaceCapabilities2KHR) android_dlsym(vulkan_handle, "vkGetPhysicalDeviceSurfaceCapabilities2KHR");
++    }
++    result = real(physicalDevice, pSurfaceInfo, pSurfaceCapabilities);
++    if (result == VK_SUCCESS)
++        wayland_fix_current_extent(&pSurfaceCapabilities->surfaceCapabilities);
++    return result;
++}
+ #else
+ VULKAN_IDLOAD(vkDestroySurfaceKHR);
++VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
++VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceCapabilities2KHR);
+ #endif
+ 
+ PFN_vkVoidFunction vkGetInstanceProcAddr(VkInstance instance, const char* pName)
+@@ -145,6 +188,10 @@
+         return (PFN_vkVoidFunction)vkGetPhysicalDeviceWaylandPresentationSupportKHR;
+     } else if (!strcmp(pName, "vkDestroySurfaceKHR")) {
+         return (PFN_vkVoidFunction)vkDestroySurfaceKHR;
++    } else if (!strcmp(pName, "vkGetPhysicalDeviceSurfaceCapabilitiesKHR")) {
++        return (PFN_vkVoidFunction)vkGetPhysicalDeviceSurfaceCapabilitiesKHR;
++    } else if (!strcmp(pName, "vkGetPhysicalDeviceSurfaceCapabilities2KHR")) {
++        return (PFN_vkVoidFunction)vkGetPhysicalDeviceSurfaceCapabilities2KHR;
+ #endif
+     }
+ 
+@@ -358,7 +405,6 @@
+ VULKAN_IDLOAD(vkGetDeviceImageSparseMemoryRequirements);
+ #endif
+ VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceSupportKHR);
+-VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceCapabilitiesKHR);
+ VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceFormatsKHR);
+ VULKAN_IDLOAD(vkGetPhysicalDeviceSurfacePresentModesKHR);
+ VULKAN_IDLOAD(vkCreateSwapchainKHR);
+@@ -432,7 +478,6 @@
+ VULKAN_IDLOAD(vkGetPhysicalDeviceQueueFamilyPerformanceQueryPassesKHR);
+ VULKAN_IDLOAD(vkAcquireProfilingLockKHR);
+ VULKAN_IDLOAD(vkReleaseProfilingLockKHR);
+-VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceCapabilities2KHR);
+ VULKAN_IDLOAD(vkGetPhysicalDeviceSurfaceFormats2KHR);
+ VULKAN_IDLOAD(vkGetPhysicalDeviceDisplayProperties2KHR);
+ VULKAN_IDLOAD(vkGetPhysicalDeviceDisplayPlaneProperties2KHR);

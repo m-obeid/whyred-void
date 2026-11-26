@@ -1,0 +1,19 @@
+# Template file for 'android-system-gsi-34'
+pkgname=android-system-gsi-34
+version=0.0.0.20260630
+revision=1
+_debver=0.0.0+git20260630121416.6478b73.droidian
+create_wrksrc=yes
+short_desc="Prebuilt Android 14 Halium system image for the LXC container (Droidian/UBports)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="Apache-2.0"
+homepage="https://github.com/droidian/android-system-gsi-34-bin"
+distfiles="https://staging.repo.droidian.org/pool/main/a/android-system-gsi-34-bin/android-system-gsi-34_${_debver}_arm64.deb"
+checksum=c4579a3a2a273cfa87ada7ccac246fb41c389401ef97095bbd0067d610027dfd
+archs="aarch64"
+nostrip=yes
+repository=nonfree
+
+do_install() {
+	vinstall var/lib/lxc/android/android-rootfs.img 644 var/lib/lxc/android
+}

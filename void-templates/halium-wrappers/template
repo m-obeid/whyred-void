@@ -1,0 +1,40 @@
+# Template file for 'halium-wrappers'
+pkgname=halium-wrappers
+version=21
+revision=4
+_commit=b5ab6eba9b0de4e843481e57ac9fb25f8f7278b2
+build_wrksrc=src
+hostmakedepends="pkg-config"
+makedepends="libhybris-devel libglvnd-devel zlib-devel"
+depends="bash lxc"
+short_desc="Helpers to interact with the Android container on Halium devices (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="BSD-3-Clause"
+homepage="https://github.com/droidian/halium-wrappers"
+distfiles="https://github.com/droidian/halium-wrappers/archive/${_commit}.tar.gz"
+checksum=ae92794c6de7f3dc9bfe90a7e4be44b4c8856420c7ba08786e751aa892916b34
+archs="aarch64"
+
+do_build() {
+	${CC} ${CFLAGS} $(pkg-config --cflags libandroid-properties) waitforservice.c \
+		-o waitforservice ${LDFLAGS} $(pkg-config --libs libandroid-properties) -lhybris-common
+	${CC} ${CFLAGS} -fPIC -shared libtls-padding.c -o libtls-padding.so ${LDFLAGS}
+	${CC} ${CFLAGS} -fPIC -shared gtk6216workaround.c -o libgtk6216workaround.so ${LDFLAGS}
+	${CC} ${CFLAGS} -fPIC -shared glesshadercache.c -o libglesshadercache.so ${LDFLAGS} \
+		$(pkg-config --libs glesv2) -lz
+}
+
+do_install() {
+	vbin waitforservice
+	# setuid bit, as Droidian installs them: glibc preloads only such libraries for setuid programs
+	vinstall libtls-padding.so 4644 usr/lib
+	vinstall libgtk6216workaround.so 4644 usr/lib
+	vinstall libglesshadercache.so 4644 usr/lib
+	vinstall halium-lxc-exec.sh 755 usr/lib/halium-wrappers
+	vinstall android-service.sh 755 usr/lib/halium-wrappers
+	for link in android_bootctl android_logcat android_lshal android_getprop \
+		android_setprop android_reboot android_stop android_start android_kill \
+		logcat lshal; do
+		ln -s /usr/lib/halium-wrappers/halium-lxc-exec.sh ${DESTDIR}/usr/bin/${link}
+	done
+}

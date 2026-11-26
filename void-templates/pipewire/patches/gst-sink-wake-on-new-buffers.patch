@@ -1,0 +1,20 @@
+pipewiresink: wake a blocked render when the stream gets new buffers
+
+When the consumer reconnects, the stream replaces its buffers while
+render waits in acquire_buffer. Only on_process signals that wait, and
+it runs after the sink sends a buffer, so the sink never sends again.
+Snapshot reconnects when it starts recording and the camera stalls.
+
+--- a/src/gst/gstpipewiresink.c
++++ b/src/gst/gstpipewiresink.c
+@@ -608,6 +608,10 @@
+   GstPipeWireSink *pwsink = _data;
+   GST_DEBUG_OBJECT (pwsink, "add pw_buffer %p", b);
+   gst_pipewire_pool_wrap_buffer (pwsink->stream->pool, b);
++
++  GST_OBJECT_LOCK (pwsink->stream->pool);
++  g_cond_signal (&pwsink->stream->pool->cond);
++  GST_OBJECT_UNLOCK (pwsink->stream->pool);
+ }
+ 
+ static void

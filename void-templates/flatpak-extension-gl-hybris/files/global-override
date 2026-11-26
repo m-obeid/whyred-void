@@ -1,0 +1,12 @@
+# Applies to every Flatpak app: reach Android's GPU driver through libhybris
+[Context]
+filesystems=/system:ro;/vendor:ro;/apex:ro;/android:ro;
+devices=all;
+
+[Environment]
+HYBRIS_EGLPLATFORM_DIR=/usr/lib/aarch64-linux-gnu/GL/hybris/lib64/libhybris
+HYBRIS_LINKER_DIR=/usr/lib/aarch64-linux-gnu/GL/hybris/lib64/libhybris/linker
+HYBRIS_LD_LIBRARY_PATH=/system/lib64:/apex/com.android.vndk.v34/lib64:/vendor/lib64/hw
+LD_LIBRARY_PATH=/usr/lib/aarch64-linux-gnu/GL/hybris/lib64
+LD_PRELOAD=/usr/lib/aarch64-linux-gnu/GL/hybris/lib64/libtls-padding.so
+EGL_PLATFORM=wayland

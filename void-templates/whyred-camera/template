@@ -1,0 +1,20 @@
+# Template file for 'whyred-camera'
+pkgname=whyred-camera
+version=0.1
+revision=11
+depends="python3-gobject gtk4 libadwaita gst-droid gst-plugins-base1 gst-plugins-good1
+ gst-plugins-bad1 gstreamer1-pipewire pipewire"
+short_desc="GTK4 camera with hardware video recording for Android camera HALs"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/gst-droid"
+
+do_install() {
+	vbin ${FILESDIR}/whyred-camera
+	vinstall ${FILESDIR}/org.whyred.Camera.desktop 644 usr/share/applications
+	for icon in ${FILESDIR}/icons/hicolor/scalable/actions/*.svg; do
+		vinstall ${icon} 644 usr/share/whyred-camera/icons/hicolor/scalable/actions
+	done
+	vbin ${FILESDIR}/whyred-camera-pipewire
+	vinstall ${FILESDIR}/whyred-camera-pipewire.desktop 644 etc/xdg/autostart
+}

@@ -1,0 +1,13 @@
+Only phrog uses libphosh, through its C API, and g-ir-scanner fails to cross-resolve -lrt
+
+--- a/src/meson.build	2026-10-21 07:23:16.642581600 +0200
++++ b/src/meson.build	2026-10-21 07:23:16.642967334 +0200
+@@ -593,7 +593,7 @@
+   sources: [phosh_enums[1], generated_dbus_headers, wl_proto_headers],
+ )
+ 
+-if enable_introspection or bindings_lib
++if enable_introspection
+   phosh_gir_sources = [
+     libphosh_headers,
+     phosh_sources,

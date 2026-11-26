@@ -1,0 +1,17 @@
+# Template file for 'stevia'
+pkgname=stevia
+version=0.50.1
+revision=1
+build_style=meson
+configure_args="-Dtests=false -Dman=false"
+hostmakedepends="pkg-config glib-devel gettext wayland-devel"
+makedepends="gtk+3-devel libhandy1-devel gnome-desktop-devel gmobile-devel
+ gsettings-desktop-schemas-devel json-glib-devel elogind-devel wayland-devel
+ wayland-protocols libxkbcommon-devel hunspell-devel feedbackd-devel"
+depends="hunspell-en"
+short_desc="On-screen keyboard for Phosh"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://gitlab.gnome.org/World/Phosh/stevia"
+distfiles="https://gitlab.gnome.org/World/Phosh/stevia/-/archive/v${version}/stevia-v${version}.tar.gz"
+checksum=7a4e7fb6f12786e9758b4fa72228f1bb8a47eeb6d123bfefe2cee38c0486bd24

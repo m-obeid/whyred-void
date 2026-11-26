@@ -1,0 +1,20 @@
+# Template file for 'droidian-apex-manager'
+pkgname=droidian-apex-manager
+version=1.0.0
+revision=1
+_commit=2cbb39b042fc013bd460d4d6a89dd2870aacaa54
+build_style=gnu-makefile
+make_install_args="SBINDIR=/usr/bin"
+makedepends="zlib-devel"
+depends="lxc"
+short_desc="Discover and mount Android APEX packages for the Halium container (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="MIT"
+homepage="https://github.com/droidian/droidian-apex-manager"
+distfiles="https://github.com/droidian/droidian-apex-manager/archive/${_commit}.tar.gz"
+checksum=cf7c669b1163a4c1cfc647710d642d19efba87f37be2b760f7b60a1c1b99ed8a
+
+
+post_install() {
+	vlicense LICENSE
+}

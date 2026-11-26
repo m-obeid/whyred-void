@@ -1,0 +1,30 @@
+Register the Android encoders and sinks at rank none: they only work inside droidcamsrc's own
+pipelines, and at primary rank autoplugging apps such as Snapshot pick them and fail
+The video decoder works on its own and stays above the software decoders for hardware playback
+
+--- a/gst/plugin.c	2026-10-21 17:43:39.411090746 +0200
++++ b/gst/plugin.c	2026-10-21 17:43:39.433311075 +0200
+@@ -74,18 +74,18 @@
+ 
+   ok &= gst_element_register (plugin, "droidcamsrc", GST_RANK_PRIMARY,
+       GST_TYPE_DROIDCAMSRC);
+-  ok &= gst_element_register (plugin, "droideglsink", GST_RANK_PRIMARY,
++  ok &= gst_element_register (plugin, "droideglsink", GST_RANK_NONE,
+       GST_TYPE_DROIDEGLSINK);
+-  ok &= gst_element_register (plugin, "droidvideotexturesink", GST_RANK_PRIMARY,
++  ok &= gst_element_register (plugin, "droidvideotexturesink", GST_RANK_NONE,
+       GST_TYPE_DROIDVIDEOTEXTURESINK);
+ 
+   ok &= gst_element_register (plugin, "droidvdec", GST_RANK_PRIMARY + 1,
+       GST_TYPE_DROIDVDEC);
+-  ok &= gst_element_register (plugin, "droidvenc", GST_RANK_PRIMARY + 1,
++  ok &= gst_element_register (plugin, "droidvenc", GST_RANK_NONE,
+       GST_TYPE_DROIDVENC);
+-  ok &= gst_element_register (plugin, "droidadec", GST_RANK_PRIMARY + 1,
++  ok &= gst_element_register (plugin, "droidadec", GST_RANK_NONE,
+       GST_TYPE_DROIDADEC);
+-  ok &= gst_element_register (plugin, "droidaenc", GST_RANK_PRIMARY + 1,
++  ok &= gst_element_register (plugin, "droidaenc", GST_RANK_NONE,
+       GST_TYPE_DROIDAENC);
+ 
+   if (ok)

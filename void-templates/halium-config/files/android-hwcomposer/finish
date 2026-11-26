@@ -1,0 +1,4 @@
+#!/bin/sh
+export ANDROID_SERVICE_FORCE_KILL=yes
+export ANDROID_SERVICE="(vendor.hwcomposer-.*|vendor.qti.hardware.display.composer)"
+/usr/lib/halium-wrappers/android-service.sh hwcomposer stop

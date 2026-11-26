@@ -1,0 +1,38 @@
+# Template file for 'phosh-mobile-settings'
+pkgname=phosh-mobile-settings
+version=0.50.1
+revision=1
+_commit=a4e0d7328dcbab6f4b421c85a35a21647f1f5dae
+_gvc_commit=5f9768a2eac29c1ed56f1fbb449a77a3523683b6
+_cbd_version=0.0.2
+_gvdb_commit=4758f6fb7f889e074e13df3f914328f3eecb1fd3
+build_style=meson
+hostmakedepends="pkg-config glib-devel gettext wayland-devel desktop-file-utils"
+makedepends="gtk4-devel libadwaita-devel gnome-desktop-devel gsound-devel
+ json-glib-devel feedbackd-devel libportal-devel libportal-gtk4-devel
+ phosh-hybris gmobile-devel wayland-devel wayland-protocols libyaml-devel
+ pulseaudio-devel ModemManager-devel mobile-broadband-provider-info
+ libsensors-devel"
+depends="phosh-hybris"
+short_desc="Mobile settings application for Phosh (Droidian branch)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/phosh-mobile-settings"
+distfiles="https://github.com/droidian/phosh-mobile-settings/archive/${_commit}.tar.gz>phosh-mobile-settings-${_commit}.tar.gz
+ https://gitlab.gnome.org/GNOME/libgnome-volume-control/-/archive/${_gvc_commit}/libgnome-volume-control-${_gvc_commit}.tar.gz
+ https://gitlab.freedesktop.org/devrtz/cellbroadcastd/-/archive/v${_cbd_version}/cellbroadcastd-v${_cbd_version}.tar.gz
+ https://gitlab.gnome.org/GNOME/gvdb/-/archive/${_gvdb_commit}/gvdb-${_gvdb_commit}.tar.gz"
+checksum="d1d7bb34c41486108b6052ac963b860c5ab8270111c91e102d79c4f183c248aa
+ 0163f8e7250d46a18905b04e966f3a4c849a3afb810ca1e862cb685f8a92bc2e
+ beba7d5081262e0b69db9bea1dfeabaa9bc8d296e14956b32ca1882973bec720
+ da3680bd38314546a915df5ea265f8c963a42ff5ddc7d69dc1b339775f05dbd6"
+skip_extraction="libgnome-volume-control-${_gvc_commit}.tar.gz
+ cellbroadcastd-v${_cbd_version}.tar.gz gvdb-${_gvdb_commit}.tar.gz"
+archs="aarch64"
+
+post_extract() {
+	vsrcextract -C subprojects/gvc "libgnome-volume-control-${_gvc_commit}.tar.gz"
+	vsrcextract -C subprojects/libcellbroadcast "cellbroadcastd-v${_cbd_version}.tar.gz"
+	# Nested subproject of cellbroadcastd, meson looks for it at the top level
+	vsrcextract -C subprojects/gvdb "gvdb-${_gvdb_commit}.tar.gz"
+}

@@ -1,0 +1,28 @@
+# Template file for 'gnome-shell-schemas'
+pkgname=gnome-shell-schemas
+version=48.7
+revision=1
+create_wrksrc=yes
+short_desc="GSettings schemas of Mutter and GNOME Shell, needed by Phoc and Phosh"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-2.0-or-later"
+homepage="https://gitlab.gnome.org/GNOME/gnome-shell"
+distfiles="${GNOME_SITE}/mutter/${version%%.*}/mutter-${version}.tar.xz
+ ${GNOME_SITE}/gnome-shell/${version%%.*}/gnome-shell-${version}.tar.xz"
+checksum="ec102aa3cbb0e39001206627aca3055314555f70609de5e6c2b7efcd1fa90f20
+ 2dff328d5f7e29f8c897bc21caac7d2d443be3c63ae84d7623dec800f23493c3"
+conflicts="mutter gnome-shell"
+
+do_install() {
+	local m=${wrksrc}/mutter-${version}/data
+	local s=${wrksrc}/gnome-shell-${version}/data
+	vmkdir usr/share/glib-2.0/schemas
+	for f in org.gnome.mutter.gschema.xml org.gnome.mutter.wayland.gschema.xml; do
+		sed "s/@GETTEXT_DOMAIN@/mutter/g" ${m}/${f}.in \
+			> ${DESTDIR}/usr/share/glib-2.0/schemas/${f}
+	done
+	# No default dash or app grid apps on a phone
+	sed -e "s/@GETTEXT_PACKAGE@/gnome-shell/g" -e "s/@DASH_APPS@/[]/g" \
+		-e "s/@APP_GRID_APPS@/[]/g" ${s}/org.gnome.shell.gschema.xml.in \
+		> ${DESTDIR}/usr/share/glib-2.0/schemas/org.gnome.shell.gschema.xml
+}

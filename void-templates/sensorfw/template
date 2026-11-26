@@ -1,0 +1,50 @@
+# Template file for 'sensorfw'
+pkgname=sensorfw
+version=0.12.6
+revision=3
+_commit=b1544a573a1fbec4f4d79c14d3dbac42f95fc29a
+build_style=qmake
+# hybris adaptors talk to android.hardware.sensors over hwbinder through libgbinder
+configure_args="CONFIG+=configs CONFIG+=autohybris CONFIG+=binder MAKE_DOCS=no"
+hostmakedepends="pkg-config qt5-qmake qt5-host-tools"
+makedepends="qt5-devel libgbinder-devel libglibutil-devel android-headers"
+depends="halium-wrappers"
+short_desc="Sensor framework daemon, Qt5 with Android binder adaptors (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://github.com/droidian/sensorfw"
+distfiles="https://github.com/droidian/sensorfw/archive/${_commit}.tar.gz>sensorfw-${_commit}.tar.gz"
+checksum=e0414d4721566c9c9b9d6d24f2616c751c36de9d37cf8cb699dcaa4a530ba1f5
+
+pre_configure() {
+	# QT_INSTALL_LIBS points into the cross sysroot, the daemon must look in /usr/lib
+	vsed -i core/core.pro -e 's|\$\$\[QT_INSTALL_LIBS\]/sensord-qt5|/usr/lib/sensord-qt5|'
+	# core/hybris.pro hardcodes the host's /usr/include/gbinder and gutil
+	CXXFLAGS+=" -I${XBPS_CROSS_BASE}/usr/include/gbinder -I${XBPS_CROSS_BASE}/usr/include/gutil"
+	CXXFLAGS+=" -I${XBPS_CROSS_BASE}/usr/include/glib-2.0 -I${XBPS_CROSS_BASE}/usr/lib/glib-2.0/include"
+}
+
+pre_build() {
+	# debian/rules generates these before running make
+	sed "s|@LIB@|lib|g" sensord-qt5.pc.in > sensord-qt5.pc
+	sed "s|@LIBDIR@/sensord|/usr/lib/sensord-qt5|g" tests/tests.xml.in > tests/tests.xml
+}
+
+post_install() {
+	mv ${DESTDIR}/usr/sbin/* ${DESTDIR}/usr/bin/
+	rmdir ${DESTDIR}/usr/sbin
+	# Droidian ships the hybris plugin map from config/, the qmake install skips it
+	vinstall config/sensord-hybris.conf 644 etc/sensorfw
+	vsv sensorfwd
+}
+
+sensorfw-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision}"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+		vmove usr/share/qt5/mkspecs
+	}
+}

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run the Halium Android container, supervised through lxc-wait
+exec 2>&1
+lxc-info -n android -s 2>/dev/null | grep -q RUNNING || lxc-start -d -n android || exit 1
+exec lxc-wait -n android -s STOPPED

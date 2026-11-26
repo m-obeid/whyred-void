@@ -1,0 +1,4 @@
+# Preselect the phone user and the Phosh session, phrog also lists the GNOME sessions
+[mobi.phosh.phrog]
+last-user='phone'
+last-session='phosh'

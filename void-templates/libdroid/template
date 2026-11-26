@@ -1,0 +1,26 @@
+# Template file for 'libdroid'
+pkgname=libdroid
+version=0.2.1
+revision=1
+_commit=87e22ff552e1aed6978757e51cb81eaf159ffd6a
+build_style=meson
+build_helper=gir
+hostmakedepends="pkg-config glib-devel gobject-introspection"
+makedepends="glib-devel libgbinder-devel libgudev-devel gobject-introspection"
+short_desc="Library for Android hardware features such as LEDs and vibration (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://github.com/droidian/libdroid"
+distfiles="https://github.com/droidian/libdroid/archive/${_commit}.tar.gz"
+checksum=fc09f59e0d753071f5a0f868e4eef85647bf05acca1fe7791de0df6c5eb05153
+
+libdroid-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} glib-devel libgbinder-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+		vmove usr/share/gir-1.0
+	}
+}

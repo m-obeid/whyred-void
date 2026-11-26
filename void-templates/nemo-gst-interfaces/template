@@ -1,0 +1,28 @@
+# Template file for 'nemo-gst-interfaces'
+pkgname=nemo-gst-interfaces
+version=0.20200911.0
+revision=1
+_commit=6c361bc583d739800bc91c8239c6666334ed9e72
+build_style=gnu-configure
+hostmakedepends="automake libtool pkg-config"
+makedepends="gstreamer1-devel gst-plugins-base1-devel"
+short_desc="GStreamer interfaces used by gst-droid (Sailfish/Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://github.com/droidian/nemo-gst-interfaces"
+distfiles="https://github.com/droidian/nemo-gst-interfaces/archive/${_commit}.tar.gz>nemo-gst-interfaces-${_commit}.tar.gz"
+checksum=7305d57f24427188b1d14dd6180300c36a1b91d928e76b30d442bf44192f1cc0
+
+pre_configure() {
+	autoreconf -fi
+}
+
+nemo-gst-interfaces-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} gstreamer1-devel gst-plugins-base1-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+	}
+}

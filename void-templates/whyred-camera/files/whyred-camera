@@ -1,0 +1,1026 @@
+#!/usr/bin/python3
+# GTK4 camera for Android camera HALs through gst-droid's droidcamsrc
+# The viewfinder uses Android buffer queue memory, which the HAL's hardware video recorder requires
+import ctypes
+import json
+import math
+import os
+import struct
+import sys
+import time
+
+import gi
+
+gi.require_version("Gtk", "4.0")
+gi.require_version("Gdk", "4.0")
+gi.require_version("Gsk", "4.0")
+gi.require_version("Adw", "1")
+gi.require_version("Gst", "1.0")
+gi.require_version("GdkPixbuf", "2.0")
+gi.require_version("Graphene", "1.0")
+from gi.repository import Adw, Gdk, GdkPixbuf, Gio, GLib, GObject, Graphene, Gsk, Gst, Gtk
+
+APP_ID = "org.whyred.Camera"
+PHOTO, VIDEO = "photo", "video"
+
+# whyred: 0 is the main rear camera, 1 the front camera, sizes come from the HAL's picture-size-values
+CAMERAS = [
+    {"device": 0, "focus": True,
+     "photo": {"4:3": (4000, 3000), "16:9": (4000, 2250), "2:1": (4000, 2000)}},
+    {"device": 1, "focus": False,
+     "photo": {"4:3": (4160, 3120), "16:9": (4160, 2340), "2:1": (4160, 2080)}},
+]
+# Viewfinder size per photo aspect, from preview-size-values
+PREVIEW = {"4:3": (1440, 1080), "16:9": (1920, 1080), "2:1": (2592, 1296)}
+VIDEO_SIZES = {"1080p": (1920, 1080), "720p": (1280, 720)}
+# droidcamsrc zoom is a 1-based index into the HAL zoom-ratios, 100 steps from 1.00x to 7.99x on both cameras
+ZOOM_STEPS, MAX_ZOOM_RATIO = 100, 7.99
+
+FLASH_MODES = [("auto", "whyred-flash-auto-symbolic"), ("off", "whyred-flash-off-symbolic"),
+               ("on", "whyred-flash-on-symbolic")]
+# Adwaita has no flash icons, the package ships them
+ICON_DIRS = ["/usr/share/whyred-camera/icons", os.path.join(os.path.dirname(os.path.abspath(__file__)), "icons")]
+TIMERS = [0, 3, 10]
+WHITE_BALANCE = [("auto", "Auto"), ("daylight", "Daylight"), ("cloudy", "Cloudy"), ("tungsten", "Incandescent"),
+                 ("fluorescent", "Fluorescent"), ("shade", "Shade")]
+# gst-droid maps the "manual" scene to the HAL's auto, its "auto" means "asd", which whyred lacks
+SCENES = [("manual", "Auto"), ("night", "Night"), ("portrait", "Portrait"), ("landscape", "Landscape"),
+          ("sport", "Sports"), ("party", "Party"), ("candlelight", "Candlelight"), ("sunset", "Sunset"),
+          ("fireworks", "Fireworks"), ("snow", "Snow"), ("beach", "Beach")]
+
+DEFAULTS = {"mode": PHOTO, "camera": 0, "aspect": "4:3", "video_size": "1080p", "hdr": False, "grid": False,
+            "flash": 0, "timer": 0, "white_balance": "auto", "scene": "manual"}
+
+# Clockwise device rotation from iio-sensor-proxy's AccelerometerOrientation
+DEVICE_ROTATION = {"normal": 0, "left-up": 90, "bottom-up": 180, "right-up": 270}
+EXIF_ORIENTATION = {0: 1, 90: 6, 180: 3, 270: 8}
+
+CSS = b"""
+window.camera { background: black; }
+.camera-controls { padding: 12px 18px 24px 18px; }
+.top-controls { padding: 12px; }
+.shutter { min-width: 76px; min-height: 76px; padding: 0; border-radius: 9999px;
+  background: white; border: 5px solid rgba(255, 255, 255, 0.45); background-clip: padding-box; }
+.shutter:active { background: #ddd; background-clip: padding-box; }
+.shutter.video { background: #e01b24; background-clip: padding-box; }
+.shutter.recording { background: #e01b24; background-clip: padding-box; color: white; }
+.shutter:disabled { opacity: 0.5; }
+.thumb { min-width: 52px; min-height: 52px; padding: 0; border-radius: 9999px;
+  border: 2px solid rgba(255, 255, 255, 0.8); background: rgba(255, 255, 255, 0.15); }
+.thumb image { border-radius: 9999px; }
+.side-button { min-width: 52px; min-height: 52px; -gtk-icon-size: 24px; }
+.rec-pill { background: #e01b24; color: white; border-radius: 9999px; padding: 4px 12px; font-weight: bold;
+  font-feature-settings: "tnum"; }
+.zoom-chip { min-height: 32px; min-width: 48px; padding: 0 8px; border-radius: 9999px; font-weight: bold;
+  font-feature-settings: "tnum"; }
+.countdown { font-size: 96px; font-weight: 800; color: white; text-shadow: 0 0 12px black; }
+.mode-switch { margin-bottom: 12px; }
+.status { color: white; }
+"""
+
+
+def log(*args):
+    print(time.strftime("%H:%M:%S"), "whyred-camera:", *args, flush=True)
+
+
+class YCbCr(ctypes.Structure):
+    _fields_ = [("y", ctypes.c_void_p), ("cb", ctypes.c_void_p), ("cr", ctypes.c_void_p),
+                ("ystride", ctypes.c_size_t), ("cstride", ctypes.c_size_t), ("chroma_step", ctypes.c_size_t)]
+
+
+class Droid:
+    """ctypes access to the Android buffers behind droidcamsrc's queue buffer memory"""
+
+    def __init__(self):
+        gst = ctypes.CDLL("libgstreamer-1.0.so.0")
+        self.peek_memory = gst.gst_buffer_peek_memory
+        self.peek_memory.restype = ctypes.c_void_p
+        self.peek_memory.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        droid = ctypes.CDLL("libgstdroid-1.0.so.0")
+        self.get_buffer = droid.gst_droid_media_buffer_memory_get_buffer
+        self.get_buffer.restype = ctypes.c_void_p
+        self.get_buffer.argtypes = [ctypes.c_void_p]
+        self.lock = droid.droid_media_buffer_lock_ycbcr
+        self.lock.restype = ctypes.c_bool
+        self.lock.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(YCbCr)]
+        self.unlock = droid.droid_media_buffer_unlock
+        self.unlock.argtypes = [ctypes.c_void_p]
+        photography = ctypes.CDLL("libgstphotography-1.0.so.0")
+        self.set_autofocus = photography.gst_photography_set_autofocus
+        self.set_autofocus.argtypes = [ctypes.c_void_p, ctypes.c_bool]
+
+    @staticmethod
+    def pointer(obj):
+        # PyGObject keeps the wrapped C pointer right after PyObject_HEAD
+        return ctypes.c_void_p.from_address(id(obj) + 16).value
+
+    def read_frame(self, buf, height):
+        """Copy the Y and interleaved chroma planes, returns (data, ystride, cstride, chroma offset, nv12)"""
+        dbuf = self.get_buffer(self.peek_memory(self.pointer(buf), 0))
+        if not dbuf:
+            return None
+        planes = YCbCr()
+        # 1 is DROID_MEDIA_BUFFER_LOCK_READ
+        if not self.lock(dbuf, 1, ctypes.byref(planes)):
+            return None
+        try:
+            if planes.chroma_step != 2:
+                return None
+            y = ctypes.string_at(planes.y, planes.ystride * height)
+            c = ctypes.string_at(min(planes.cb, planes.cr), planes.cstride * (height // 2))
+        finally:
+            self.unlock(dbuf)
+        return y + c, planes.ystride, planes.cstride, len(y), planes.cb < planes.cr
+
+
+def set_exif_orientation(data, value):
+    """Rewrite the Orientation tag in the JPEG's IFD0, returns the data unchanged if there is none"""
+    exif = data.find(b"Exif\x00\x00")
+    if exif < 0:
+        return data
+    tiff = exif + 6
+    endian = "<" if data[tiff:tiff + 2] == b"II" else ">"
+    ifd = tiff + struct.unpack(endian + "I", data[tiff + 4:tiff + 8])[0]
+    count = struct.unpack(endian + "H", data[ifd:ifd + 2])[0]
+    for i in range(count):
+        entry = ifd + 2 + i * 12
+        if struct.unpack(endian + "H", data[entry:entry + 2])[0] == 0x0112:
+            out = bytearray(data)
+            out[entry + 8:entry + 10] = struct.pack(endian + "H", value)
+            return bytes(out)
+    return data
+
+
+def media_dir(directory, fallback):
+    d = GLib.get_user_special_dir(directory) or os.path.expanduser(fallback)
+    path = os.path.join(d, "Camera")
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
+def latest_media():
+    files = []
+    for directory, fallback in ((GLib.UserDirectory.DIRECTORY_PICTURES, "~/Pictures"),
+                                (GLib.UserDirectory.DIRECTORY_VIDEOS, "~/Videos")):
+        d = media_dir(directory, fallback)
+        files += [os.path.join(d, f) for f in os.listdir(d) if f.lower().endswith((".jpg", ".mp4"))]
+    return max(files, key=os.path.getmtime, default=None)
+
+
+class Settings:
+    def __init__(self):
+        self.path = os.path.join(GLib.get_user_config_dir(), "whyred-camera", "settings.json")
+        self.values = dict(DEFAULTS)
+        try:
+            with open(self.path) as f:
+                self.values.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+        except (OSError, ValueError):
+            pass
+
+    def __getitem__(self, key):
+        return self.values[key]
+
+    def __setitem__(self, key, value):
+        self.values[key] = value
+        try:
+            os.makedirs(os.path.dirname(self.path), exist_ok=True)
+            with open(self.path, "w") as f:
+                json.dump(self.values, f)
+        except OSError:
+            pass
+
+
+class Camera:
+    """One droidcamsrc pipeline, rebuilt when the camera, mode or sizes change"""
+
+    def __init__(self, droid, on_frame, on_photo, on_recorded, on_error, on_focus):
+        self.droid = droid
+        self.on_frame = on_frame
+        self.on_photo = on_photo
+        self.on_recorded = on_recorded
+        self.on_error = on_error
+        self.on_focus = on_focus
+        self.pipeline = None
+        self.src = None
+        self.recording = None
+        self.frame_pending = False
+        self.preview_size = (0, 0)
+        # Android camera YUV is JFIF: BT.601 matrix, full range
+        cicp = Gdk.CicpParams(color_primaries=1, transfer_function=13, matrix_coefficients=6,
+                              range=Gdk.CicpRange.FULL)
+        self.color_state = cicp.build_color_state()
+
+    def start(self, settings):
+        self.stop()
+        cam = CAMERAS[settings["camera"]]
+        if settings["mode"] == PHOTO:
+            vw, vh = PREVIEW[settings["aspect"]]
+            pw, ph = cam["photo"][settings["aspect"]]
+        else:
+            vw, vh = pw, ph = VIDEO_SIZES[settings["video_size"]]
+        self.preview_size = (vw, vh)
+        # The queue buffer viewfinder stalls if a sink holds buffers, and async=false sinks let the
+        # pipeline reach PLAYING while imgsrc and vidsrc stay idle
+        self.pipeline = Gst.parse_launch(
+            f"droidcamsrc name=src camera-device={cam['device']} mode={1 if settings['mode'] == PHOTO else 2} "
+            f"src.vfsrc ! video/x-raw(memory:DroidMediaQueueBuffer),width={vw},height={vh} "
+            "! fakesink name=vf signal-handoffs=true sync=false async=false "
+            f"src.imgsrc ! image/jpeg,width={pw},height={ph} ! appsink name=img emit-signals=true sync=false async=false "
+            f"src.vidsrc ! capsfilter name=vidcaps caps=video/x-h264,width={vw},height={vh} "
+            "! appsink name=vid emit-signals=true sync=false async=false")
+        self.src = self.pipeline.get_by_name("src")
+        self.pipeline.get_by_name("vf").connect("handoff", self.on_handoff)
+        self.pipeline.get_by_name("img").connect("new-sample", self.on_image)
+        self.pipeline.get_by_name("vid").connect("new-sample", self.on_video_sample)
+        self.pipeline.get_by_name("vid").connect("eos", self.on_video_eos)
+        bus = self.pipeline.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::error", self.on_bus_error)
+        bus.connect("message::element", self.on_bus_element)
+        self.pipeline.set_state(Gst.State.PLAYING)
+        self.apply(settings)
+
+    def stop(self):
+        if self.recording:
+            self.finish_recording()
+        if not self.pipeline:
+            return
+        self.pipeline.get_bus().remove_signal_watch()
+        self.pipeline.set_state(Gst.State.NULL)
+        self.pipeline = None
+        self.src = None
+        self.recording = None
+
+    def apply(self, settings):
+        """Push the settings that need no pipeline rebuild"""
+        if not self.src:
+            return
+        if settings["mode"] == PHOTO:
+            Gst.util_set_object_arg(self.src, "flash-mode", FLASH_MODES[settings["flash"]][0])
+            Gst.util_set_object_arg(self.src, "image-mode", "hdr" if settings["hdr"] else "normal")
+        Gst.util_set_object_arg(self.src, "white-balance-mode", settings["white_balance"])
+        scene = settings["scene"] if settings["scene"] in dict(SCENES) else "manual"
+        Gst.util_set_object_arg(self.src, "scene-mode", scene)
+        # hyperfocal is gst-droid's name for the front camera's fixed focus
+        Gst.util_set_object_arg(self.src, "focus-mode",
+                                "continuous-normal" if CAMERAS[settings["camera"]]["focus"] else "hyperfocal")
+
+    def set_property(self, name, value):
+        if self.src:
+            self.src.set_property(name, value)
+
+    def get_property(self, name):
+        return self.src.get_property(name) if self.src else None
+
+    def on_handoff(self, _sink, buf, _pad):
+        # Streaming thread: copy the frame out while the Android buffer is ours, skip it if the UI lags
+        if self.frame_pending:
+            return
+        w, h = self.preview_size
+        frame = self.droid.read_frame(buf, h)
+        if frame:
+            self.frame_pending = True
+            GLib.idle_add(self.deliver_frame, frame, w, h)
+
+    def deliver_frame(self, frame, w, h):
+        self.frame_pending = False
+        data, ystride, cstride, offset, nv12 = frame
+        builder = Gdk.MemoryTextureBuilder()
+        builder.set_bytes(GLib.Bytes.new(data))
+        builder.set_width(w)
+        builder.set_height(h)
+        builder.set_format(Gdk.MemoryFormat.G8_B8R8_420 if nv12 else Gdk.MemoryFormat.G8_R8B8_420)
+        builder.set_stride_for_plane(0, ystride)
+        builder.set_stride_for_plane(1, cstride)
+        builder.set_offset(1, offset)
+        builder.set_color_state(self.color_state)
+        self.on_frame(builder.build())
+        return False
+
+    def capture(self):
+        if not self.src or not self.src.get_property("ready-for-capture"):
+            return False
+        self.src.emit("start-capture")
+        return True
+
+    def on_image(self, appsink):
+        sample = appsink.emit("pull-sample")
+        buf = sample.get_buffer()
+        ok, info = buf.map(Gst.MapFlags.READ)
+        if ok:
+            data = bytes(info.data)
+            buf.unmap(info)
+            GLib.idle_add(self.on_photo, data)
+        return Gst.FlowReturn.OK
+
+    def start_recording(self, path, rotation):
+        """Mux vidsrc's hardware H.264 and the microphone in a pipeline of their own"""
+        if not self.src or self.recording:
+            return False
+        # gst-droid resets vidsrc's running time on every start, so video buffers get this
+        # pipeline's clock on arrival, the same clock the microphone uses
+        rec = Gst.parse_launch(
+            "appsrc name=video format=time is-live=true ! h264parse ! queue ! mp4mux name=mux "
+            "! filesink name=file "
+            "pulsesrc name=mic ! audioconvert ! audioresample ! audio/x-raw,rate=48000,channels=1 "
+            "! queue ! fdkaacenc bitrate=128000 ! queue ! mux.")
+        rec.get_by_name("file").set_property("location", path)
+        tags = Gst.TagList.new_empty()
+        tags.add_value(Gst.TagMergeMode.REPLACE, Gst.TAG_IMAGE_ORIENTATION, f"rotate-{rotation}")
+        rec.get_by_name("mux").merge_tags(tags, Gst.TagMergeMode.REPLACE)
+        bus = rec.get_bus()
+        bus.add_signal_watch()
+        bus.connect("message::eos", lambda _b, _m: self.finish_recording())
+        bus.connect("message::error", self.on_recording_error)
+        self.recording = {"pipeline": rec, "appsrc": rec.get_by_name("video"), "path": path, "timeout": 0,
+                          "caps": False}
+        rec.set_state(Gst.State.PLAYING)
+        log("recording", path, "rotation", rotation)
+        self.src.emit("start-capture")
+        return True
+
+    def on_video_sample(self, appsink):
+        # Streaming thread
+        sample = appsink.emit("pull-sample")
+        rec = self.recording
+        if not rec:
+            return Gst.FlowReturn.OK
+        pipeline, appsrc = rec["pipeline"], rec["appsrc"]
+        clock = pipeline.get_clock()
+        if not clock:
+            return Gst.FlowReturn.OK
+        if not rec["caps"]:
+            appsrc.set_property("caps", sample.get_caps())
+            rec["caps"] = True
+        buf = sample.get_buffer().copy()
+        buf.pts = buf.dts = clock.get_time() - pipeline.get_base_time()
+        appsrc.emit("push-buffer", buf)
+        return Gst.FlowReturn.OK
+
+    def on_video_eos(self, _appsink):
+        if self.recording:
+            self.recording["appsrc"].emit("end-of-stream")
+
+    def stop_recording(self):
+        if not self.recording or self.recording["timeout"]:
+            return
+        # vidsrc pushes EOS once the HAL recorder stops, the microphone needs its own
+        log("stopping recording")
+        self.src.emit("stop-capture")
+        self.recording["pipeline"].get_by_name("mic").send_event(Gst.Event.new_eos())
+        self.recording["timeout"] = GLib.timeout_add_seconds(5, self.finish_recording)
+
+    def on_recording_error(self, _bus, msg):
+        err, debug = msg.parse_error()
+        log("recording error:", err.message, debug)
+        self.finish_recording()
+
+    def finish_recording(self):
+        rec = self.recording
+        if not rec:
+            return False
+        self.recording = None
+        log("recording finished" if rec["timeout"] else "recording aborted")
+        if rec["timeout"]:
+            GLib.source_remove(rec["timeout"])
+        rec["pipeline"].get_bus().remove_signal_watch()
+        rec["pipeline"].set_state(Gst.State.NULL)
+        if self.pipeline:
+            # vidsrc ends each recording with EOS, like camerabin reset the branch for the next one
+            for name in ("vid", "vidcaps"):
+                element = self.pipeline.get_by_name(name)
+                element.set_state(Gst.State.NULL)
+                element.sync_state_with_parent()
+        self.on_recorded(rec["path"])
+        return False
+
+    def focus_at(self, x, y):
+        """Focus and meter on a point given in viewfinder frame pixels"""
+        if not self.src:
+            return
+        w, h = self.preview_size
+        size = h // 6
+        left = int(min(max(x - size / 2, 0), w - size))
+        top = int(min(max(y - size / 2, 0), h - size))
+        s = Gst.Structure.from_string(
+            f"regions-of-interest, frame-width=(uint){w}, frame-height=(uint){h}, "
+            f"regions=(structure){{ [region, region-x=(uint){left}, region-y=(uint){top}, "
+            f"region-w=(uint){size}, region-h=(uint){size}, region-priority=(uint)1] }}")[0]
+        if not s:
+            return
+        self.src.get_static_pad("vfsrc").send_event(Gst.Event.new_custom(Gst.EventType.CUSTOM_UPSTREAM, s))
+        Gst.util_set_object_arg(self.src, "focus-mode", "auto")
+        self.droid.set_autofocus(self.droid.pointer(self.src), True)
+
+    def on_bus_element(self, _bus, msg):
+        s = msg.get_structure()
+        if s and s.get_name() == "photography-autofocus-done":
+            self.on_focus(s.get_value("status"))
+
+    def on_bus_error(self, _bus, msg):
+        err, debug = msg.parse_error()
+        log("error:", err.message, debug)
+        self.on_error(err.message)
+
+
+class Viewfinder(Gtk.Widget):
+    """Draws the latest frame rotated on the GPU, with grid lines and a focus ring"""
+
+    def __init__(self):
+        super().__init__(hexpand=True, vexpand=True)
+        self.texture = None
+        self.rotation = 0
+        self.grid = False
+        self.focus_point = None
+        self.focus_state = None
+
+    def set_frame(self, texture):
+        self.texture = texture
+        self.queue_draw()
+
+    def layout(self):
+        """Scale and rotated size of the frame inside the widget"""
+        tw, th = self.texture.get_width(), self.texture.get_height()
+        dw, dh = (th, tw) if self.rotation in (90, 270) else (tw, th)
+        scale = min(self.get_width() / dw, self.get_height() / dh)
+        return scale, dw * scale, dh * scale
+
+    def to_frame(self, x, y):
+        """Map a widget point to frame pixels, or None outside the frame"""
+        if not self.texture:
+            return None
+        scale, _, _ = self.layout()
+        dx = (x - self.get_width() / 2) / scale
+        dy = (y - self.get_height() / 2) / scale
+        r = math.radians(self.rotation)
+        fx = dx * math.cos(r) + dy * math.sin(r) + self.texture.get_width() / 2
+        fy = -dx * math.sin(r) + dy * math.cos(r) + self.texture.get_height() / 2
+        if 0 <= fx < self.texture.get_width() and 0 <= fy < self.texture.get_height():
+            return fx, fy
+        return None
+
+    def do_snapshot(self, snapshot):
+        w, h = self.get_width(), self.get_height()
+        black = Gdk.RGBA()
+        black.parse("black")
+        snapshot.append_color(black, Graphene.Rect().init(0, 0, w, h))
+        if not self.texture:
+            return
+        tw, th = self.texture.get_width(), self.texture.get_height()
+        scale, fw, fh = self.layout()
+        snapshot.save()
+        snapshot.translate(Graphene.Point().init(w / 2, h / 2))
+        snapshot.rotate(self.rotation)
+        snapshot.scale(scale, scale)
+        snapshot.append_scaled_texture(self.texture, Gsk.ScalingFilter.LINEAR,
+                                       Graphene.Rect().init(-tw / 2, -th / 2, tw, th))
+        snapshot.restore()
+
+        line = Gdk.RGBA()
+        line.parse("rgba(255,255,255,0.45)")
+        left, top = (w - fw) / 2, (h - fh) / 2
+        if self.grid:
+            for i in (1, 2):
+                snapshot.append_color(line, Graphene.Rect().init(left + fw * i / 3, top, 1, fh))
+                snapshot.append_color(line, Graphene.Rect().init(left, top + fh * i / 3, fw, 1))
+        if self.focus_point:
+            x, y = self.focus_point
+            ring = Gdk.RGBA()
+            ring.parse({"done": "#57e389", "failed": "#ff7b63"}.get(self.focus_state, "white"))
+            bounds = Graphene.Rect().init(x - 36, y - 36, 72, 72)
+            outline = Gsk.RoundedRect()
+            outline.init_from_rect(bounds, 36)
+            snapshot.append_border(outline, [2, 2, 2, 2], [ring] * 4)
+
+
+class CameraWindow(Adw.ApplicationWindow):
+    def __init__(self, app):
+        super().__init__(application=app, title="Camera")
+        self.add_css_class("camera")
+        self.set_default_size(360, 720)
+        self.settings = Settings()
+        self.orientation = "normal"
+        self.last_media = None
+        self.countdown = 0
+        self.countdown_source = 0
+        self.record_started = 0
+        self.record_tick = 0
+        self.inhibit_cookie = 0
+        self.zoom_start = 1.0
+        self.close_after_recording = False
+        self.focus_source = 0
+
+        self.camera = Camera(Droid(), self.on_frame, self.on_photo, self.on_recorded, self.on_error, self.on_focus)
+        self.build_ui()
+        self.watch_orientation()
+        self.connect("close-request", self.on_close)
+        # Phosh resizes the maximized window on rotation without notify signals, so poll the shape
+        GLib.timeout_add(500, self.on_rotation_tick)
+        GLib.idle_add(self.start_camera)
+        self.load_last_media()
+
+    # UI
+
+    def build_ui(self):
+        self.viewfinder = Viewfinder()
+        self.viewfinder.grid = self.settings["grid"]
+        tap = Gtk.GestureClick()
+        tap.connect("released", self.on_tap)
+        self.viewfinder.add_controller(tap)
+        zoom = Gtk.GestureZoom()
+        zoom.connect("begin", self.on_zoom_begin)
+        zoom.connect("scale-changed", self.on_zoom_changed)
+        self.viewfinder.add_controller(zoom)
+
+        overlay = Gtk.Overlay(child=self.viewfinder)
+
+        # Top row: flash, recording time, timer and settings
+        top = Gtk.CenterBox(valign=Gtk.Align.START)
+        top.add_css_class("top-controls")
+        self.flash_button = self.osd_button("whyred-flash-auto-symbolic", self.on_flash, "Flash")
+        top.set_start_widget(self.flash_button)
+        self.rec_label = Gtk.Label(label="0:00", visible=False)
+        self.rec_label.add_css_class("rec-pill")
+        top.set_center_widget(self.rec_label)
+        right = Gtk.Box(spacing=12)
+        self.timer_button = self.osd_button("alarm-symbolic", self.on_timer, "Countdown timer")
+        right.append(self.timer_button)
+        right.append(self.osd_button("preferences-system-symbolic", self.on_settings, "Settings"))
+        top.set_end_widget(right)
+        overlay.add_overlay(top)
+
+        self.countdown_label = Gtk.Label(visible=False, halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+        self.countdown_label.add_css_class("countdown")
+        overlay.add_overlay(self.countdown_label)
+
+        self.status = Adw.StatusPage(icon_name="camera-disabled-symbolic", title="Camera unavailable",
+                                     visible=False)
+        self.status.add_css_class("status")
+        retry = Gtk.Button(label="Try Again", halign=Gtk.Align.CENTER)
+        retry.add_css_class("pill")
+        retry.connect("clicked", lambda _b: self.start_camera())
+        self.status.set_child(retry)
+        overlay.add_overlay(self.status)
+
+        # Bottom: zoom chip, mode switch, then gallery, shutter and camera switch
+        bottom = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.END)
+        bottom.add_css_class("camera-controls")
+        self.zoom_button = Gtk.Button(label="1×", halign=Gtk.Align.CENTER, margin_bottom=12)
+        self.zoom_button.add_css_class("osd")
+        self.zoom_button.add_css_class("zoom-chip")
+        self.zoom_button.connect("clicked", self.on_zoom_step)
+        bottom.append(self.zoom_button)
+
+        self.mode_switch = Adw.ToggleGroup(halign=Gtk.Align.CENTER)
+        self.mode_switch.add_css_class("osd")
+        self.mode_switch.add_css_class("round")
+        self.mode_switch.add_css_class("mode-switch")
+        self.mode_switch.add(Adw.Toggle(name=PHOTO, label="Photo"))
+        self.mode_switch.add(Adw.Toggle(name=VIDEO, label="Video"))
+        self.mode_switch.set_active_name(self.settings["mode"])
+        self.mode_switch.connect("notify::active-name", self.on_mode_changed)
+        bottom.append(self.mode_switch)
+
+        bar = Gtk.CenterBox()
+        self.thumb_button = Gtk.Button(valign=Gtk.Align.CENTER, sensitive=False, tooltip_text="Open last capture")
+        self.thumb_button.add_css_class("thumb")
+        self.thumb = Gtk.Image(pixel_size=52, overflow=Gtk.Overflow.HIDDEN)
+        self.thumb_button.set_child(self.thumb)
+        self.thumb_button.connect("clicked", self.on_open_last)
+        bar.set_start_widget(self.thumb_button)
+
+        self.shutter = Gtk.Button(valign=Gtk.Align.CENTER, tooltip_text="Take photo")
+        self.shutter.add_css_class("shutter")
+        self.shutter.connect("clicked", self.on_shutter)
+        bar.set_center_widget(self.shutter)
+
+        self.switch_button = self.osd_button("camera-switch-symbolic", self.on_switch, "Switch camera")
+        self.switch_button.add_css_class("side-button")
+        self.switch_button.set_valign(Gtk.Align.CENTER)
+        bar.set_end_widget(self.switch_button)
+        bottom.append(bar)
+        overlay.add_overlay(bottom)
+
+        self.toast_overlay = Adw.ToastOverlay(child=overlay)
+        self.set_content(self.toast_overlay)
+        self.update_controls()
+
+    @staticmethod
+    def osd_button(icon, callback, tooltip):
+        button = Gtk.Button(icon_name=icon, tooltip_text=tooltip)
+        button.add_css_class("osd")
+        button.add_css_class("circular")
+        button.connect("clicked", callback)
+        return button
+
+    def update_controls(self):
+        video = self.settings["mode"] == VIDEO
+        recording = self.camera.recording is not None
+        busy = recording or self.countdown > 0
+        self.shutter.set_css_classes(["shutter"] + (["video"] if video else []) + (["recording"] if recording else []))
+        self.shutter.set_child(Gtk.Image(icon_name="media-playback-stop-symbolic", pixel_size=28)
+                               if recording else None)
+        self.shutter.set_tooltip_text("Stop recording" if recording else "Record video" if video else "Take photo")
+        if video:
+            torch = self.camera.get_property("video-torch")
+            self.flash_button.set_icon_name("whyred-flash-on-symbolic" if torch else "whyred-flash-off-symbolic")
+        else:
+            self.flash_button.set_icon_name(FLASH_MODES[self.settings["flash"]][1])
+        timer = TIMERS[self.settings["timer"]]
+        if timer:
+            self.timer_button.set_label(f"{timer}s")
+        else:
+            self.timer_button.set_icon_name("alarm-symbolic")
+        self.mode_switch.set_sensitive(not busy)
+        self.switch_button.set_sensitive(not busy)
+        self.timer_button.set_sensitive(not busy)
+        self.rec_label.set_visible(recording)
+
+    # Camera lifecycle
+
+    def start_camera(self):
+        self.status.set_visible(False)
+        self.viewfinder.set_frame(None)
+        self.viewfinder.focus_point = None
+        self.camera.start(self.settings)
+        self.set_zoom_ratio(1.0)
+        self.update_preview_rotation()
+        self.update_controls()
+        return False
+
+    def on_frame(self, texture):
+        self.viewfinder.set_frame(texture)
+
+    def on_error(self, message):
+        if self.camera.recording:
+            self.camera.finish_recording()
+        self.camera.stop()
+        self.status.set_description(f"{message}. Another app may be using the camera.")
+        self.status.set_visible(True)
+        self.update_controls()
+
+    # Orientation
+
+    def watch_orientation(self):
+        try:
+            self.sensors = Gio.DBusProxy.new_for_bus_sync(
+                Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None, "net.hadess.SensorProxy",
+                "/net/hadess/SensorProxy", "net.hadess.SensorProxy", None)
+            self.sensors.call_sync("ClaimAccelerometer", None, Gio.DBusCallFlags.NONE, -1, None)
+        except GLib.Error:
+            self.sensors = None
+            return
+        self.sensors.connect("g-properties-changed", self.on_sensor_changed)
+        self.on_sensor_changed(self.sensors, None, None)
+
+    def on_sensor_changed(self, proxy, _changed, _invalidated):
+        value = proxy.get_cached_property("AccelerometerOrientation")
+        if value and value.unpack() in DEVICE_ROTATION:
+            self.orientation = value.unpack()
+
+    def front(self):
+        return self.camera.get_property("sensor-direction") == 1
+
+    def capture_rotation(self):
+        """Clockwise rotation a viewer applies to an upright portrait capture, from how the phone is held"""
+        rotation = DEVICE_ROTATION[self.orientation]
+        # The front camera faces the user, so the device turns the other way relative to the scene
+        return (360 - rotation) % 360 if self.front() else rotation
+
+    def screen_rotation(self):
+        # Phosh only turns the screen when rotation is unlocked, so trust the window shape
+        if self.get_width() <= self.get_height():
+            return 0
+        return {"right-up": 90, "left-up": 270}.get(self.orientation, 90)
+
+    def on_rotation_tick(self):
+        self.update_preview_rotation()
+        return True
+
+    def update_preview_rotation(self):
+        sensor = self.camera.get_property("sensor-orientation")
+        if sensor is None:
+            return
+        screen = self.screen_rotation()
+        rotation = (sensor + screen) % 360 if self.front() else (sensor - screen) % 360
+        if rotation != self.viewfinder.rotation:
+            self.viewfinder.rotation = rotation
+            self.viewfinder.queue_draw()
+
+    # Controls
+
+    def on_mode_changed(self, group, _pspec):
+        mode = group.get_active_name()
+        if mode == self.settings["mode"]:
+            return
+        self.settings["mode"] = mode
+        self.start_camera()
+
+    def on_switch(self, _button):
+        self.settings["camera"] = (self.settings["camera"] + 1) % len(CAMERAS)
+        self.start_camera()
+
+    def on_flash(self, _button):
+        if self.settings["mode"] == VIDEO:
+            self.camera.set_property("video-torch", not self.camera.get_property("video-torch"))
+        else:
+            self.settings["flash"] = (self.settings["flash"] + 1) % len(FLASH_MODES)
+            self.camera.apply(self.settings)
+        self.update_controls()
+
+    def on_timer(self, _button):
+        self.settings["timer"] = (self.settings["timer"] + 1) % len(TIMERS)
+        self.update_controls()
+
+    def on_shutter(self, _button):
+        if self.camera.recording:
+            self.stop_recording()
+            return
+        if self.countdown:
+            self.cancel_countdown()
+            return
+        delay = TIMERS[self.settings["timer"]]
+        if delay:
+            self.countdown = delay
+            self.countdown_label.set_label(str(delay))
+            self.countdown_label.set_visible(True)
+            self.countdown_source = GLib.timeout_add_seconds(1, self.on_countdown)
+            self.update_controls()
+        else:
+            self.trigger()
+
+    def on_countdown(self):
+        self.countdown -= 1
+        if self.countdown > 0:
+            self.countdown_label.set_label(str(self.countdown))
+            return True
+        self.countdown_source = 0
+        self.countdown_label.set_visible(False)
+        self.update_controls()
+        self.trigger()
+        return False
+
+    def cancel_countdown(self):
+        if self.countdown_source:
+            GLib.source_remove(self.countdown_source)
+        self.countdown_source = 0
+        self.countdown = 0
+        self.countdown_label.set_visible(False)
+        self.update_controls()
+
+    def trigger(self):
+        if self.settings["mode"] == VIDEO:
+            self.start_recording()
+        elif self.camera.capture():
+            self.shutter.set_sensitive(False)
+            self.viewfinder.set_opacity(0.3)
+            GLib.timeout_add(120, lambda: (self.viewfinder.set_opacity(1), False)[1])
+
+    def on_photo(self, data):
+        name = time.strftime("IMG_%Y%m%d_%H%M%S.jpg")
+        path = os.path.join(media_dir(GLib.UserDirectory.DIRECTORY_PICTURES, "~/Pictures"), name)
+        # The HAL stores the sensor's landscape pixels, the tag adds the mount angle and how the phone was held
+        sensor = self.camera.get_property("sensor-orientation") or 0
+        data = set_exif_orientation(data, EXIF_ORIENTATION[(sensor + self.capture_rotation()) % 360])
+        with open(path, "wb") as f:
+            f.write(data)
+        self.shutter.set_sensitive(True)
+        self.set_last_media(path)
+        return False
+
+    def start_recording(self):
+        name = time.strftime("VID_%Y%m%d_%H%M%S.mp4")
+        path = os.path.join(media_dir(GLib.UserDirectory.DIRECTORY_VIDEOS, "~/Videos"), name)
+        sensor = self.camera.get_property("sensor-orientation") or 0
+        rotation = (sensor + self.capture_rotation()) % 360
+        if not self.camera.start_recording(path, rotation):
+            return
+        # Keep a frame for the gallery button, rotated like the recording will play
+        self.video_thumb = (self.viewfinder.texture, rotation)
+        self.record_started = time.monotonic()
+        self.rec_label.set_label("0:00")
+        self.record_tick = GLib.timeout_add(500, self.on_record_tick)
+        self.inhibit_cookie = self.get_application().inhibit(
+            self, Gtk.ApplicationInhibitFlags.SUSPEND | Gtk.ApplicationInhibitFlags.IDLE, "Recording video")
+        self.update_controls()
+
+    def on_record_tick(self):
+        seconds = int(time.monotonic() - self.record_started)
+        self.rec_label.set_label(f"{seconds // 60}:{seconds % 60:02d}")
+        return True
+
+    def stop_recording(self):
+        self.shutter.set_sensitive(False)
+        self.camera.stop_recording()
+
+    def on_recorded(self, path):
+        if self.record_tick:
+            GLib.source_remove(self.record_tick)
+            self.record_tick = 0
+        if self.inhibit_cookie:
+            self.get_application().uninhibit(self.inhibit_cookie)
+            self.inhibit_cookie = 0
+        self.shutter.set_sensitive(True)
+        self.update_controls()
+        texture, rotation = getattr(self, "video_thumb", (None, 0))
+        self.last_media = path
+        self.thumb_button.set_sensitive(True)
+        if texture:
+            self.thumb_button.set_child(self.thumb)
+            self.thumb.set_from_paintable(self.rotated_thumbnail(texture, rotation))
+        self.toast_overlay.add_toast(Adw.Toast(title=f"Saved {os.path.basename(path)}", timeout=2))
+        if self.close_after_recording:
+            self.close()
+
+    def rotated_thumbnail(self, texture, rotation, size=160):
+        """Render a frame rotated and cropped to a square texture for the gallery button"""
+        tw, th = texture.get_width(), texture.get_height()
+        scale = size / min(tw, th)
+        snapshot = Gtk.Snapshot()
+        snapshot.translate(Graphene.Point().init(size / 2, size / 2))
+        snapshot.rotate(rotation)
+        snapshot.scale(scale, scale)
+        snapshot.append_texture(texture, Graphene.Rect().init(-tw / 2, -th / 2, tw, th))
+        renderer = self.get_native().get_renderer()
+        return renderer.render_texture(snapshot.to_node(), Graphene.Rect().init(0, 0, size, size))
+
+    # Zoom and focus
+
+    def zoom_ratio(self):
+        step = (self.camera.get_property("zoom") or 1.0) - 1
+        return 1 + step * (MAX_ZOOM_RATIO - 1) / (ZOOM_STEPS - 1)
+
+    def set_zoom_ratio(self, ratio):
+        step = round((ratio - 1) * (ZOOM_STEPS - 1) / (MAX_ZOOM_RATIO - 1))
+        self.camera.set_property("zoom", float(min(max(step, 0), ZOOM_STEPS - 1) + 1))
+        self.update_zoom_label()
+
+    def on_zoom_begin(self, _gesture, _sequence):
+        self.zoom_start = self.zoom_ratio()
+
+    def on_zoom_changed(self, _gesture, scale):
+        self.set_zoom_ratio(self.zoom_start * scale)
+
+    def on_zoom_step(self, _button):
+        self.set_zoom_ratio(2.0 if self.zoom_ratio() < 1.95 else 1.0)
+
+    def update_zoom_label(self):
+        self.zoom_button.set_label(f"{self.zoom_ratio():.1f}×".replace(".0×", "×"))
+
+    def on_tap(self, gesture, n_press, x, y):
+        if n_press != 1 or not CAMERAS[self.settings["camera"]]["focus"]:
+            return
+        point = self.viewfinder.to_frame(x, y)
+        if not point:
+            return
+        self.camera.focus_at(*point)
+        self.viewfinder.focus_point = (x, y)
+        self.viewfinder.focus_state = None
+        self.viewfinder.queue_draw()
+        if self.focus_source:
+            GLib.source_remove(self.focus_source)
+        self.focus_source = GLib.timeout_add_seconds(3, self.clear_focus)
+
+    def on_focus(self, status):
+        # GstPhotographyFocusStatus: 2 success, 3 fail
+        self.viewfinder.focus_state = {2: "done", 3: "failed"}.get(status)
+        self.viewfinder.queue_draw()
+
+    def clear_focus(self):
+        self.focus_source = 0
+        self.viewfinder.focus_point = None
+        self.viewfinder.queue_draw()
+        return False
+
+    # Gallery
+
+    def load_last_media(self):
+        path = latest_media()
+        if path:
+            self.set_last_media(path)
+
+    def set_last_media(self, path):
+        self.last_media = path
+        self.thumb_button.set_sensitive(True)
+        if path.lower().endswith(".mp4"):
+            self.thumb_button.set_icon_name("camera-video-symbolic")
+            return
+        try:
+            pixbuf = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 320, 320, True)
+            pixbuf = pixbuf.apply_embedded_orientation()
+            # Center square, so the round button is filled
+            side = min(pixbuf.get_width(), pixbuf.get_height())
+            pixbuf = pixbuf.new_subpixbuf((pixbuf.get_width() - side) // 2, (pixbuf.get_height() - side) // 2,
+                                          side, side).copy()
+            fmt = Gdk.MemoryFormat.R8G8B8A8 if pixbuf.get_has_alpha() else Gdk.MemoryFormat.R8G8B8
+            self.thumb_button.set_child(self.thumb)
+            self.thumb.set_from_paintable(Gdk.MemoryTexture.new(
+                side, side, fmt, pixbuf.read_pixel_bytes(), pixbuf.get_rowstride()))
+        except GLib.Error:
+            self.thumb_button.set_icon_name("camera-photo-symbolic")
+
+    def on_open_last(self, _button):
+        if self.last_media and os.path.exists(self.last_media):
+            Gio.AppInfo.launch_default_for_uri(GLib.filename_to_uri(self.last_media), None)
+
+    # Settings
+
+    def on_settings(self, _button):
+        dialog = Adw.PreferencesDialog(title="Settings")
+        page = Adw.PreferencesPage()
+        dialog.add(page)
+        cam = CAMERAS[self.settings["camera"]]
+
+        photo = Adw.PreferencesGroup(title="Photo")
+        aspects = list(cam["photo"])
+        labels = [f"{w * h / 1e6:.0f} MP ({a})" for a, (w, h) in cam["photo"].items()]
+        photo.add(self.combo_row("Size", labels, aspects, "aspect", rebuild=True))
+        photo.add(self.switch_row("HDR", "Combines several exposures, keep the phone still", "hdr"))
+        page.add(photo)
+
+        video = Adw.PreferencesGroup(title="Video")
+        video.add(self.combo_row("Resolution", ["1080p, 30 fps", "720p, 30 fps"], list(VIDEO_SIZES),
+                                 "video_size", rebuild=True))
+        page.add(video)
+
+        image = Adw.PreferencesGroup(title="Image")
+        ev = Adw.SpinRow.new_with_range(-2, 2, 1 / 3)
+        ev.set_title("Exposure")
+        ev.set_digits(1)
+        ev.set_value(self.camera.get_property("ev-compensation") or 0)
+        ev.connect("notify::value", lambda row, _p: self.camera.set_property("ev-compensation", row.get_value()))
+        image.add(ev)
+        image.add(self.combo_row("White Balance", [l for _, l in WHITE_BALANCE], [k for k, _ in WHITE_BALANCE],
+                                 "white_balance"))
+        image.add(self.combo_row("Scene", [l for _, l in SCENES], [k for k, _ in SCENES], "scene"))
+        page.add(image)
+
+        viewfinder = Adw.PreferencesGroup(title="Viewfinder")
+        viewfinder.add(self.switch_row("Grid Lines", None, "grid"))
+        page.add(viewfinder)
+        dialog.present(self)
+
+    def combo_row(self, title, labels, values, key, rebuild=False):
+        row = Adw.ComboRow(title=title, model=Gtk.StringList.new(labels))
+        if self.settings[key] in values:
+            row.set_selected(values.index(self.settings[key]))
+
+        def changed(r, _pspec):
+            value = values[r.get_selected()]
+            if value == self.settings[key]:
+                return
+            self.settings[key] = value
+            if rebuild:
+                if not self.camera.recording:
+                    self.start_camera()
+            else:
+                self.camera.apply(self.settings)
+        row.connect("notify::selected", changed)
+        return row
+
+    def switch_row(self, title, subtitle, key):
+        row = Adw.SwitchRow(title=title, active=self.settings[key])
+        if subtitle:
+            row.set_subtitle(subtitle)
+
+        def changed(r, _pspec):
+            self.settings[key] = r.get_active()
+            self.viewfinder.grid = self.settings["grid"]
+            self.viewfinder.queue_draw()
+            self.camera.apply(self.settings)
+        row.connect("notify::active", changed)
+        return row
+
+    def on_close(self, _window):
+        if self.camera.recording:
+            # Finish the file before closing, or the MP4 has no index
+            self.close_after_recording = True
+            self.stop_recording()
+            return True
+        self.camera.stop()
+        if self.sensors:
+            self.sensors.call_sync("ReleaseAccelerometer", None, Gio.DBusCallFlags.NONE, -1, None)
+        return False
+
+
+class CameraApp(Adw.Application):
+    def __init__(self):
+        super().__init__(application_id=APP_ID)
+
+    def do_activate(self):
+        theme = Gtk.IconTheme.get_for_display(Gdk.Display.get_default())
+        for d in ICON_DIRS:
+            if os.path.isdir(d):
+                theme.add_search_path(d)
+        provider = Gtk.CssProvider()
+        provider.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_display(Gdk.Display.get_default(), provider,
+                                                  Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        Adw.StyleManager.get_default().set_color_scheme(Adw.ColorScheme.FORCE_DARK)
+        win = self.props.active_window or CameraWindow(self)
+        win.present()
+
+
+if __name__ == "__main__":
+    Gst.init(None)
+    sys.exit(CameraApp().run(sys.argv))

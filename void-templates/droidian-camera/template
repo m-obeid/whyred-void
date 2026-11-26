@@ -1,0 +1,28 @@
+# Template file for 'droidian-camera'
+pkgname=droidian-camera
+version=0.0.0.20240608
+revision=3
+_commit=a0b51cd89ca73d7688d97ec42fc285c9997de8a7
+build_style=cmake
+hostmakedepends="pkg-config qt5-qmake qt5-host-tools"
+makedepends="qt5-devel qt5-declarative-devel qt5-multimedia-devel gstreamer1-devel"
+depends="gst-droid qt5-multimedia qt5-quickcontrols2 qt5-declarative qt5-wayland
+ qt5-graphicaleffects qt5-quickcontrols qt5-svg gst-plugins-good1 gst-plugins-bad1"
+short_desc="Camera app for Android hardware through gst-droid (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/droidian-camera"
+distfiles="https://github.com/droidian/droidian-camera/archive/${_commit}.tar.gz>droidian-camera-${_commit}.tar.gz"
+checksum=26d24874c435e223d848d177bdc82a57f988f298d6a605b33bedcb88bdd55739
+conf_files="/etc/droidian-camera.conf"
+
+post_install() {
+	# The aal backend needs Ubuntu Touch's camera plugin, use the droidcamsrc pipelines
+	vsed -i ${DESTDIR}/etc/droidian-camera.conf -e 's/^backend=.*/backend=gst/'
+	# Void's Qt5 wants desktop GL, libhybris only has GLES, so render Qt Quick in software
+	vsed -i ${DESTDIR}/usr/share/applications/droidian-camera.desktop \
+		-e 's|^Exec=.*|Exec=env QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software /usr/bin/droidian-camera|'
+	# Upstream drops the icon into /usr/share/icons, outside any theme
+	vmkdir usr/share/icons/hicolor/scalable/apps
+	mv ${DESTDIR}/usr/share/icons/camera-app.svg ${DESTDIR}/usr/share/icons/hicolor/scalable/apps/
+}

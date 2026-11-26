@@ -1,0 +1,29 @@
+# Template file for 'feedbackd'
+pkgname=feedbackd
+version=0.8.1
+revision=1
+_commit=e0364d321a082217bf3b165c24254dfb4e9c2c4e
+build_style=meson
+build_helper=gir
+configure_args="-Dgtk_doc=false -Dman=false -Dtests=false -Dvapi=false
+ -Dintrospection=enabled"
+hostmakedepends="pkg-config glib-devel gobject-introspection"
+makedepends="glib-devel gmobile-devel gsound-devel libgudev-devel
+ json-glib-devel libdroid-devel eudev-libudev-devel"
+short_desc="Daemon to provide haptic, LED and sound feedback, with libdroid support (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later, LGPL-2.1-or-later"
+homepage="https://github.com/droidian/feedbackd"
+distfiles="https://github.com/droidian/feedbackd/archive/${_commit}.tar.gz"
+checksum=771e21cfe89c7d3762d5aa3bf040e5ea77a6654d62843c4e4f957ff18c069936
+
+feedbackd-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} glib-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+		vmove usr/share/gir-1.0
+	}
+}

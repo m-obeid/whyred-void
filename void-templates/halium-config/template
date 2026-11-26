@@ -1,0 +1,88 @@
+# Template file for 'halium-config'
+pkgname=halium-config
+version=1
+revision=21
+create_wrksrc=yes
+depends="pipewire wireplumber flashlightd bash lxc busybox dnsmasq alsa-utils greetd elogind dbus libhybris halium-wrappers
+ droidian-apex-manager phosh-hybris stevia gnome-shell-schemas"
+short_desc="Glue to run the Halium Android container and Phosh on Void (runit)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-2.0-or-later"
+homepage="https://github.com/droidian/lxc-android"
+
+do_build() {
+	${CC} ${CFLAGS} ${LDFLAGS} -o reboot-bootloader ${FILESDIR}/reboot-bootloader.c
+	${CC} ${CFLAGS} ${LDFLAGS} -o con2fb ${FILESDIR}/con2fb.c
+}
+
+do_install() {
+	local _fd=${FILESDIR}
+
+	# lxc-android (Droidian), container config and mount helpers
+	vinstall ${_fd}/lxc/config 644 var/lib/lxc/android
+	vinstall ${_fd}/lxc/pre-start.sh 755 var/lib/lxc/android
+	vmkdir var/lib/lxc/android/rootfs
+	vinstall ${_fd}/lxc/mount-android 755 usr/lib/lxc-android
+	vinstall ${_fd}/lxc/lxc-android-stop 755 usr/lib/lxc-android
+	vbin ${_fd}/lxc/mount-android.sh
+	for r in ${_fd}/udev/*.rules; do
+		vinstall ${r} 644 usr/lib/udev/rules.d
+	done
+	vinstall ${_fd}/99-wifi-disable-random-mac.conf 644 etc/NetworkManager/conf.d
+
+	# Droidian quirks: TLS padding preload, GLES environment
+	for p in ${_fd}/profile.d/*.sh; do
+		vinstall ${p} 644 etc/profile.d
+	done
+
+	# runit
+	vinstall ${_fd}/core-android-mount.sh 644 etc/runit/core-services 60-android-mount.sh
+	# Attaching fbcon this way hangs if done at the start of runit's stage 1, so only by hand
+	vinstall con2fb 755 usr/libexec/halium-config
+	for s in lxc-android android-hwcomposer phosh usb-tethering wlan; do
+		vsv ${s}
+	done
+
+	# Droidian API 34 quirks: vndservicemanager with selinux stub, no time_daemon
+	vinstall ${_fd}/droid-vendor-overlay/etc/init/vndservicemanager.rc 644 \
+		usr/lib/droid-vendor-overlay/etc/init
+	vinstall ${_fd}/droid-vendor-overlay/etc/init/init.time_daemon_disabled.rc 644 \
+		usr/lib/droid-vendor-overlay/etc/init
+	# Android's Wi-Fi stack would fight NetworkManager for wlan0
+	vinstall ${_fd}/droid-vendor-overlay/etc/init/android.hardware.wifi-service.rc 644 \
+		usr/lib/droid-vendor-overlay/etc/init
+	vinstall ${_fd}/droid-system-overlay/etc/init/wificond.rc 644 \
+		usr/lib/droid-system-overlay/etc/init
+	# Firefox partial redraws flicker on libhybris EGL
+	vinstall ${_fd}/firefox/hybris-webrender.js 644 usr/lib/firefox/defaults/pref
+	# Video recording crashes the camera HAL unless vidhance DMBR is off
+	vinstall ${_fd}/droid-vendor-overlay/etc/init/init.whyred-camera.rc 644 \
+		usr/lib/droid-vendor-overlay/etc/init
+	# Empty bind mount target for the stub from the system image
+	vmkdir usr/lib/droid-vendor-overlay/lib64
+	touch ${DESTDIR}/usr/lib/droid-vendor-overlay/lib64/libselinux_stubs.so
+	vinstall ${_fd}/14-android-u.conf 644 etc/gbinder.d
+
+	vinstall ${_fd}/logind-phone.conf 644 etc/elogind/logind.conf.d 10-phone.conf
+	vinstall ${_fd}/pam-phosh 644 etc/pam.d phosh
+
+	# Android's "reboot bootloader" from inside the container only ends the container
+	vbin reboot-bootloader
+	vinstall ${_fd}/bin/usb-tethering 755 usr/libexec/halium-config
+	vinstall ${_fd}/bin/phosh-hwc-session 755 usr/libexec/halium-config
+	vinstall ${_fd}/bin/phrog-hwc-session 755 usr/libexec/halium-config
+	vinstall ${_fd}/pulse-greeter-client.conf 644 usr/share/halium-config
+	vinstall ${_fd}/wayland-sessions/phosh.desktop 644 usr/share/halium-config/wayland-sessions
+	# flashlightd: plain sysfs (no droidcamsrc), only the vendor torch node
+	vmkdir usr/lib/droidian/device
+	touch ${DESTDIR}/usr/lib/droidian/device/flashlightd-sysfs
+	vinstall ${_fd}/flashlightd-sysfs-nodes 644 usr/lib/droidian/device
+	# PipeWire for the camera source only, next to PulseAudio
+	vinstall ${_fd}/wireplumber/90-whyred-video-only.conf 644 etc/wireplumber/wireplumber.conf.d
+	vmkdir etc/xdg/autostart
+	ln -s /usr/share/applications/pipewire.desktop ${DESTDIR}/etc/xdg/autostart/pipewire.desktop
+	ln -s /usr/share/applications/wireplumber.desktop ${DESTDIR}/etc/xdg/autostart/wireplumber.desktop
+	vinstall ${_fd}/phrog.gschema.override 644 usr/share/glib-2.0/schemas 90_whyred-phrog.gschema.override
+	vinstall ${_fd}/greetd-phosh.toml 644 etc/greetd phosh.toml
+	vinstall ${_fd}/phoc.ini 644 etc/phosh
+}

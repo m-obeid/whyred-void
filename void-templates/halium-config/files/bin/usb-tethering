@@ -1,0 +1,44 @@
+#!/bin/sh
+# Configure an NCM or RNDIS USB gadget and serve DHCP on it with dnsmasq
+GADGET=/sys/kernel/config/usb_gadget/g1
+LOCAL_IP=10.15.19.82
+
+mountpoint -q /sys/kernel/config || mount -t configfs none /sys/kernel/config
+
+if [ ! -d "$GADGET" ]; then
+	UDC=$(ls /sys/class/udc | grep -v dummy | head -1)
+	[ -n "$UDC" ] || { echo "no USB device controller"; exit 1; }
+	mkdir -p "$GADGET/strings/0x409" "$GADGET/configs/c.1/strings/0x409"
+	echo 0x18d1 > "$GADGET/idVendor"
+	echo 0xd001 > "$GADGET/idProduct"
+	echo "Void Linux" > "$GADGET/strings/0x409/manufacturer"
+	echo "Redmi Note 5 Pro" > "$GADGET/strings/0x409/product"
+	echo "whyred" > "$GADGET/strings/0x409/serialnumber"
+	echo "usb network" > "$GADGET/configs/c.1/strings/0x409/configuration"
+	FUNC=""
+	for f in ncm.usb0 rndis.usb0 rndis_bam.rndis; do
+		mkdir "$GADGET/functions/$f" 2>/dev/null && { FUNC=$f; break; }
+	done
+	[ -n "$FUNC" ] || { echo "no USB network function"; exit 1; }
+	ln -s "$GADGET/functions/$FUNC" "$GADGET/configs/c.1/"
+	echo "$UDC" > "$GADGET/UDC"
+	sleep 1
+fi
+
+IFACE=""
+for i in usb0 rndis0 ncm0; do
+	[ -e /sys/class/net/$i ] && { IFACE=$i; break; }
+done
+[ -n "$IFACE" ] || { echo "no USB network interface"; exit 1; }
+
+ip addr flush dev "$IFACE"
+ip addr add "$LOCAL_IP/24" dev "$IFACE"
+ip link set "$IFACE" up
+
+# DHCP for the host side; without dnsmasq the static address still works
+if command -v dnsmasq >/dev/null; then
+	exec dnsmasq --keep-in-foreground --port=0 --interface="$IFACE" \
+		--bind-interfaces --dhcp-range=10.15.19.100,10.15.19.254,12h \
+		--dhcp-option=3 --dhcp-option=6 --dhcp-leasefile=/run/usb-tethering.leases
+fi
+exec pause

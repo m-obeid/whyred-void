@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=Phosh
+Comment=Phone Shell on the Android hwcomposer
+Exec=/usr/libexec/halium-config/phosh-hwc-session
+Type=Application
+DesktopNames=Phosh;GNOME;

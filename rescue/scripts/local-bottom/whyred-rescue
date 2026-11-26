@@ -1,0 +1,34 @@
+#!/bin/sh
+# Rescue boot: USB networking and telnet on 192.168.2.15 with the rootfs mounted at
+# ${rootmnt} (read-only: mount -o remount,rw /root to change it); the boot continues once
+# /tmp/continue exists. Reach it with tools/rescue-sh.py over the IPv6 link-local address
+mount -t configfs none /sys/kernel/config 2>/dev/null
+G=/sys/kernel/config/usb_gadget/rescue
+mkdir -p $G/strings/0x409 $G/configs/c.1/strings/0x409
+echo 0x18d1 > $G/idVendor
+echo 0xd001 > $G/idProduct
+echo rescue > $G/strings/0x409/serialnumber
+echo "whyred rescue" > $G/strings/0x409/product
+for f in ncm.usb0 rndis.usb0; do
+	mkdir $G/functions/$f 2>/dev/null && { ln -s $G/functions/$f $G/configs/c.1/; break; }
+done
+for u in /sys/class/udc/*; do
+	[ -e "$u" ] || continue
+	basename "$u" > $G/UDC 2>/dev/null && break
+done
+# The gadget's network interface can take a while to appear
+up=""
+for t in $(seq 1 60); do
+	for n in /sys/class/net/*; do
+		i=$(basename $n)
+		case $i in lo|dummy*|sit*|ip6*|ip_vti*|rmnet*|r_rmnet*|bond*) continue ;; esac
+		ifconfig $i 192.168.2.15 netmask 255.255.255.0 up 2>/dev/null && up="$up $i"
+	done
+	[ -n "$up" ] && break
+	sleep 1
+done
+echo "whyred-rescue: network on$up" > /dev/kmsg
+busybox telnetd -p 23 -l /bin/sh
+mkdir -p /pstore
+mount -t pstore pstore /pstore 2>/dev/null
+while [ ! -e /tmp/continue ]; do sleep 1; done

@@ -1,0 +1,19 @@
+# Template file for 'adw-accent-sync'
+pkgname=adw-accent-sync
+version=1
+revision=3
+create_wrksrc=yes
+depends="glib xdg-desktop-portal-gnome adw-gtk3 adwaita-colors-icon-theme adwaita-fonts"
+short_desc="GNOME accent color, dark style and Adwaita fonts for GTK3 apps and icons on Phosh"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-2.0-or-later"
+homepage="https://github.com/lassekongo83/adw-gtk3"
+
+do_install() {
+	vbin ${FILESDIR}/adw-accent-sync
+	vinstall ${FILESDIR}/adw-accent-sync.desktop 644 etc/xdg/autostart
+	vinstall ${FILESDIR}/phosh-portals.conf 644 etc/xdg/xdg-desktop-portal
+	vinstall ${FILESDIR}/50-adwaita-sans.conf 644 usr/share/fontconfig/conf.avail
+	vmkdir etc/fonts/conf.d
+	ln -s /usr/share/fontconfig/conf.avail/50-adwaita-sans.conf ${DESTDIR}/etc/fonts/conf.d/
+}

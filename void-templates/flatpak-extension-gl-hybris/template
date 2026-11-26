@@ -1,0 +1,38 @@
+# Template file for 'flatpak-extension-gl-hybris'
+pkgname=flatpak-extension-gl-hybris
+version=0.0.5.81
+revision=2
+create_wrksrc=yes
+makedepends="libhybris halium-wrappers"
+depends="flatpak libhybris>=${version}_6 halium-wrappers"
+short_desc="Flatpak GL extension using Android GPU drivers through libhybris (Droidian layout)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="Apache-2.0"
+homepage="https://github.com/droidian/flatpak-hybris"
+archs="aarch64"
+nostrip=yes
+# The libraries are copies of libhybris and halium-wrappers files, owned by those packages
+noshlibprovides=yes
+skip_extraction=yes
+
+_ext=var/lib/flatpak/extension/org.freedesktop.Platform.GL.hybris/aarch64/1.4
+
+do_install() {
+	local src=${XBPS_CROSS_BASE}/usr/lib
+	vmkdir ${_ext}/lib64/libhybris/linker
+	for l in libEGL_libhybris.so.0 libGLESv1_CM_libhybris.so.1 libGLESv2_libhybris.so.2 \
+		libhybris-common.so.1 libhybris-eglplatformcommon.so.1 libhybris-platformcommon.so.1 \
+		libhybris-hwcomposerwindow.so.1 libandroid-properties.so.1 libhardware.so.2 \
+		libgralloc.so.1 libhwc2.so.1 libsync.so.2 libui.so.1 libsf.so.1; do
+		cp -L ${src}/${l} ${DESTDIR}/${_ext}/lib64/${l}
+	done
+	# Only the EGL platforms, the Vulkan ones belong to libhybris-vulkan
+	cp -L ${src}/libhybris/eglplatform_*.so ${DESTDIR}/${_ext}/lib64/libhybris/
+	cp -L ${src}/libhybris/linker/*.so ${DESTDIR}/${_ext}/lib64/libhybris/linker/
+	cp -L ${src}/libtls-padding.so ${DESTDIR}/${_ext}/lib64/
+	vinstall ${XBPS_CROSS_BASE}/usr/share/glvnd/egl_vendor.d/10_libhybris.json 644 \
+		${_ext}/glvnd/egl_vendor.d
+
+	vinstall ${FILESDIR}/global-override 644 var/lib/flatpak/overrides global
+	vinstall ${FILESDIR}/zz-flatpak-hybris.sh 644 etc/profile.d
+}

@@ -1,0 +1,25 @@
+# Template file for 'phrog'
+pkgname=phrog
+version=0.53.0
+revision=2
+build_style=cargo
+hostmakedepends="pkg-config glib-devel gettext"
+makedepends="phosh-hybris-devel gtk+3-devel libhandy1-devel gettext-devel"
+depends="phosh-hybris greetd accountsservice gnome-session"
+short_desc="Mobile device greeter for greetd, built on Phosh"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-only"
+homepage="https://github.com/samcday/phrog"
+distfiles="https://github.com/samcday/phrog/archive/refs/tags/${version}.tar.gz>phrog-${version}.tar.gz"
+checksum=42d3b9153d60cbfc130d19e3531776887755cba9ca5734c4c4e21ec6944d1197
+archs="aarch64"
+
+post_install() {
+	vinstall data/mobi.phosh.phrog.gschema.xml 644 usr/share/glib-2.0/schemas
+	vinstall data/00_mobi.phosh.Phrog.gschema.override 644 usr/share/glib-2.0/schemas
+	vinstall data/phrog.session 644 usr/share/gnome-session/sessions
+	vinstall data/mobi.phosh.Phrog.desktop 644 usr/share/applications
+	vinstall data/phrog-greetd-session 755 usr/libexec
+	vmkdir usr/share/phrog/autostart
+	vmkdir etc/phrog/autostart
+}

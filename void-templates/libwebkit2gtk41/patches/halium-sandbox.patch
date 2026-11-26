@@ -1,0 +1,27 @@
+whyred: let the sandboxed web process use libhybris, so media and GPU compositing work on Halium
+
+--- a/Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp	2026-10-21 18:39:32.925018107 +0200
++++ b/Source/WebKit/UIProcess/Launcher/glib/BubblewrapLauncher.cpp	2026-10-21 18:39:32.938279705 +0200
+@@ -453,11 +453,22 @@
+         // Adreno
+         "--dev-bind-try", "/dev/kgsl-3d0", "/dev/kgsl-3d0",
+         "--dev-bind-try", "/dev/ion", "/dev/ion",
++        // Halium: libhybris loads the Android GL and codec libraries and reaches their services over binder
++        "--ro-bind-try", "/android", "/android",
++        "--ro-bind-try", "/vendor", "/vendor",
++        "--ro-bind-try", "/apex", "/apex",
++        "--ro-bind-try", "/linkerconfig", "/linkerconfig",
++        "--ro-bind-try", "/dev/__properties__", "/dev/__properties__",
++        "--dev-bind-try", "/dev/binder", "/dev/binder",
++        "--dev-bind-try", "/dev/hwbinder", "/dev/hwbinder",
++        "--dev-bind-try", "/dev/vndbinder", "/dev/vndbinder",
+ #if PLATFORM(WPE)
+         "--dev-bind-try", "/dev/fb0", "/dev/fb0",
+         "--dev-bind-try", "/dev/fb1", "/dev/fb1",
+ #endif
+     }));
++    // Halium: /system is a symlink to /android/system
++    bindIfExists(args, "/system");
+ }
+ 
+ #if PLATFORM(WPE)

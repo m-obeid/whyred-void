@@ -1,0 +1,50 @@
+--- a/src/glesshadercache.c	2026-10-21 02:47:08.631030043 +0200
++++ b/src/glesshadercache.c	2026-10-21 02:47:08.643328188 +0200
+@@ -28,6 +28,16 @@
+ static PFNGLLINKPROGRAMPROC real_glLinkProgram = NULL;
+ static PFNGLGETSHADERIVPROC real_glGetShaderiv = NULL;
+ 
++/* Extension entry points are not exported by libglvnd's libGLESv2, look them up at run
++ * time so the library loads even under LD_BIND_NOW (pulseaudio, -z now executables) */
++typedef void *(*PFNEGLGETPROCADDRESSPROC_LOCAL) (const char *name);
++
++static void *get_gl_proc(const char *name) {
++    PFNEGLGETPROCADDRESSPROC_LOCAL get_proc =
++        (PFNEGLGETPROCADDRESSPROC_LOCAL)dlsym(RTLD_DEFAULT, "eglGetProcAddress");
++    return get_proc ? get_proc(name) : NULL;
++}
++
+ void init_original_functions() {
+     real_glCompileShader = (PFNGLCOMPILESHADERPROC)dlsym(RTLD_NEXT, "glCompileShader");
+     real_glLinkProgram = (PFNGLLINKPROGRAMPROC)dlsym(RTLD_NEXT, "glLinkProgram");
+@@ -197,7 +207,13 @@
+ 
+     GLvoid *binary = (GLvoid *) malloc(length);
+     GLenum format = 0;
+-    glGetProgramBinaryOES(program, length, &length, &format, binary);
++    PFNGLGETPROGRAMBINARYOESPROC get_program_binary =
++        (PFNGLGETPROGRAMBINARYOESPROC)get_gl_proc("glGetProgramBinaryOES");
++    if (!get_program_binary) {
++        free(binary);
++        return;
++    }
++    get_program_binary(program, length, &length, &format, binary);
+ 
+     if (length > 0) {
+         char filepath[512];
+@@ -242,7 +258,14 @@
+             }
+ 
+             debug("Loading program %lu with format %d and size %d.\n", crc, format, length);
+-            glProgramBinaryOES(program, format, binary, length);
++            PFNGLPROGRAMBINARYOESPROC program_binary =
++                (PFNGLPROGRAMBINARYOESPROC)get_gl_proc("glProgramBinaryOES");
++            if (!program_binary) {
++                fclose(file);
++                free(binary);
++                return 0;
++            }
++            program_binary(program, format, binary, length);
+             fclose(file);
+             free(binary);
+             return 1;

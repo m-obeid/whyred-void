@@ -1,0 +1,92 @@
+diff --git a/fs/proc/base.c b/fs/proc/base.c
+index 6c0b18ae3..f48c3a5be 100644
+--- a/fs/proc/base.c
++++ b/fs/proc/base.c
+@@ -3418,7 +3418,7 @@ static const struct pid_entry tgid_base_stuff[] = {
+ 	DIR("task",       S_IRUGO|S_IXUGO, proc_task_inode_operations, proc_task_operations),
+ 	DIR("fd",         S_IRUSR|S_IXUSR, proc_fd_inode_operations, proc_fd_operations),
+ 	DIR("map_files",  S_IRUSR|S_IXUSR, proc_map_files_inode_operations, proc_map_files_operations),
+-	DIR("fdinfo",     S_IRUSR|S_IXUSR, proc_fdinfo_inode_operations, proc_fdinfo_operations),
++	DIR("fdinfo",     S_IRUGO|S_IXUGO, proc_fdinfo_inode_operations, proc_fdinfo_operations),
+ 	DIR("ns",	  S_IRUSR|S_IXUGO, proc_ns_dir_inode_operations, proc_ns_dir_operations),
+ #ifdef CONFIG_NET
+ 	DIR("net",        S_IRUGO|S_IXUGO, proc_net_inode_operations, proc_net_operations),
+@@ -3832,7 +3832,7 @@ static const struct inode_operations proc_tid_comm_inode_operations = {
+  */
+ static const struct pid_entry tid_base_stuff[] = {
+ 	DIR("fd",        S_IRUSR|S_IXUSR, proc_fd_inode_operations, proc_fd_operations),
+-	DIR("fdinfo",    S_IRUSR|S_IXUSR, proc_fdinfo_inode_operations, proc_fdinfo_operations),
++	DIR("fdinfo",    S_IRUGO|S_IXUGO, proc_fdinfo_inode_operations, proc_fdinfo_operations),
+ 	DIR("ns",	 S_IRUSR|S_IXUGO, proc_ns_dir_inode_operations, proc_ns_dir_operations),
+ #ifdef CONFIG_NET
+ 	DIR("net",        S_IRUGO|S_IXUGO, proc_net_inode_operations, proc_net_operations),
+diff --git a/fs/proc/fd.c b/fs/proc/fd.c
+index 81882a132..4386dd05d 100644
+--- a/fs/proc/fd.c
++++ b/fs/proc/fd.c
+@@ -7,6 +7,7 @@
+ #include <linux/namei.h>
+ #include <linux/pid.h>
+ #include <linux/security.h>
++#include <linux/ptrace.h>
+ #include <linux/file.h>
+ #include <linux/seq_file.h>
+ #include <linux/fs.h>
+@@ -318,6 +319,32 @@ const struct inode_operations proc_fd_inode_operations = {
+ 	.setattr	= proc_setattr,
+ };
+ 
++/*
++ * A non-dumpable process (e.g. one that dropped privileges, like polkitd) owns no
++ * /proc entries, the ptrace check still lets it read its own fdinfo
++ */
++static int proc_fdinfo_permission(struct inode *inode, int mask)
++{
++	bool allowed = false;
++	struct task_struct *task = get_proc_task(inode);
++
++	if (!task)
++		return -ESRCH;
++
++	allowed = ptrace_may_access(task, PTRACE_MODE_READ_FSCREDS);
++	put_task_struct(task);
++
++	if (!allowed)
++		return -EACCES;
++
++	return generic_permission(inode, mask);
++}
++
++static const struct inode_operations proc_fdinfo_file_inode_operations = {
++	.permission	= proc_fdinfo_permission,
++	.setattr	= proc_setattr,
++};
++
+ static struct dentry *proc_fdinfo_instantiate(struct dentry *dentry,
+ 	struct task_struct *task, const void *ptr)
+ {
+@@ -325,13 +352,15 @@ static struct dentry *proc_fdinfo_instantiate(struct dentry *dentry,
+ 	struct proc_inode *ei;
+ 	struct inode *inode;
+ 
+-	inode = proc_pid_make_inode(dentry->d_sb, task, S_IFREG | S_IRUSR);
++	/* Readable by all, access is checked in proc_fdinfo_permission() as upstream does */
++	inode = proc_pid_make_inode(dentry->d_sb, task, S_IFREG | S_IRUGO);
+ 	if (!inode)
+ 		return ERR_PTR(-ENOENT);
+ 
+ 	ei = PROC_I(inode);
+ 	ei->fd = data->fd;
+ 
++	inode->i_op = &proc_fdinfo_file_inode_operations;
+ 	inode->i_fop = &proc_fdinfo_file_operations;
+ 	tid_fd_update_inode(task, inode, 0);
+ 
+@@ -353,6 +382,7 @@ static int proc_readfdinfo(struct file *file, struct dir_context *ctx)
+ 
+ const struct inode_operations proc_fdinfo_inode_operations = {
+ 	.lookup		= proc_lookupfdinfo,
++	.permission	= proc_fdinfo_permission,
+ 	.setattr	= proc_setattr,
+ };
+ 

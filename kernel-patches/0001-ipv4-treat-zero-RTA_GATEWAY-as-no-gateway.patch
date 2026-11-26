@@ -1,0 +1,16 @@
+diff --git a/net/ipv4/fib_frontend.c b/net/ipv4/fib_frontend.c
+index 89ace5368..53aa99d95 100644
+--- a/net/ipv4/fib_frontend.c
++++ b/net/ipv4/fib_frontend.c
+@@ -708,8 +708,10 @@ static int rtm_to_fib_config(struct net *net, struct sk_buff *skb,
+ 			cfg->fc_oif = nla_get_u32(attr);
+ 			break;
+ 		case RTA_GATEWAY:
+-			cfg->fc_gw_family = AF_INET;
+ 			cfg->fc_gw4 = nla_get_be32(attr);
++			/* A zero gateway means none, as upstream treats it */
++			if (cfg->fc_gw4)
++				cfg->fc_gw_family = AF_INET;
+ 			break;
+ 		case RTA_VIA:
+ 			NL_SET_ERR_MSG(extack, "IPv4 does not support RTA_VIA attribute");

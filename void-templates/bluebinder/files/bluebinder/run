@@ -1,0 +1,10 @@
+#!/bin/sh
+# Expose the Android Bluetooth HAL to BlueZ as a /dev/vhci controller
+exec 2>&1
+sv check lxc-android >/dev/null || exit 1
+for i in $(seq 1 60); do
+	getprop | grep "init.svc.*bluetooth" | grep -q "\[running\]" && exec /usr/bin/bluebinder
+	sleep 1
+done
+echo "Android Bluetooth HAL did not start"
+exit 1

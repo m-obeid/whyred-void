@@ -1,0 +1,8 @@
+[terminal]
+vt = 7
+
+# phrog asks for the PIN, so pam_gnome_keyring unlocks the login keyring
+# before any app needs it
+[default_session]
+command = "/usr/libexec/halium-config/phrog-hwc-session"
+user = "_greeter"

@@ -1,0 +1,6 @@
+#!/bin/sh
+# Read the Android sensors HAL over hwbinder once Android has started it
+exec 2>&1
+sv check lxc-android >/dev/null || exit 1
+getprop | grep "init.svc.*sensors-hal" | grep -q "\[running\]" || { sleep 2; exit 1; }
+exec sensorfwd -c=/etc/sensorfw/sensord-hybris.conf --log-level=warning --no-magnetometer-bg-calibration

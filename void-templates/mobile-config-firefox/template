@@ -1,0 +1,18 @@
+# Template file for 'mobile-config-firefox'
+pkgname=mobile-config-firefox
+version=5.5.1
+revision=1
+build_style=gnu-makefile
+make_install_args="FIREFOX_DIR=/usr/lib/firefox"
+depends="firefox"
+short_desc="Mobile and privacy friendly configuration for Firefox (postmarketOS)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="MPL-2.0"
+homepage="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox"
+distfiles="https://gitlab.postmarketos.org/postmarketOS/mobile-config-firefox/-/archive/${version}/mobile-config-firefox-${version}.tar.gz"
+checksum=ae5aecc6c7753e70aa6fb94fd8910e7cf941b200fee693af67dad9f1725f0d55
+
+do_build() {
+	# Only make install does anything
+	:
+}

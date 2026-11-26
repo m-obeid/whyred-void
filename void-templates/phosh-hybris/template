@@ -1,0 +1,50 @@
+# Template file for 'phosh-hybris'
+pkgname=phosh-hybris
+version=0.50.1
+revision=3
+_commit=4920707f7e4b5549bdd966d79d8391afe7214e3b
+_gvc_commit=ff0615a1c672d72cf5f12013526512005501d8e3
+_callui_version=0.1.4
+build_style=meson
+configure_args="-Dtests=false -Dphoc_tests=disabled -Dman=false
+ -Dcompositor=/usr/bin/phoc -Dcallui-i18n=true -Dbindings-lib=true -Dvapi=false"
+hostmakedepends="pkg-config glib-devel gettext wayland-devel"
+makedepends="gtk+3-devel libhandy1-devel gnome-desktop-devel gcr-devel
+ evolution-data-server-devel gnome-bluetooth-devel AppStream-devel
+ NetworkManager-devel ModemManager-devel upower-devel polkit-devel
+ elogind-devel libsecret-devel libsoup3-devel libgudev-devel fribidi-devel
+ wayland-devel wayland-protocols gmobile-devel feedbackd-devel
+ callaudiod-devel libdroid-devel pulseaudio-devel alsa-lib-devel
+ gsettings-desktop-schemas-devel json-glib-devel pam-devel evince-devel"
+depends="phoc-hybris feedbackd callaudiod gsettings-desktop-schemas"
+short_desc="Pure Wayland shell for mobile devices, Android hwcomposer variant (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/phosh"
+distfiles="https://github.com/droidian/phosh/archive/${_commit}.tar.gz>phosh-${_commit}.tar.gz
+ https://github.com/droidian/libgnome-volume-control/archive/${_gvc_commit}.tar.gz>gvc-${_gvc_commit}.tar.gz
+ https://gitlab.gnome.org/World/Phosh/libcall-ui/-/archive/v${_callui_version}/libcall-ui-v${_callui_version}.tar.gz"
+checksum="f2162b4717af6f1b815361745abc4d31eb237ebf0b9388247cb23488a3636613
+ 3183905630818bd4c05970bcac4fb1437274d782845d69c8bb0b50d21d06126b
+ 7d0c9c0e09b77777e9c6617251c715ae541ac0aa644d42059973194ccb32e477"
+skip_extraction="gvc-${_gvc_commit}.tar.gz libcall-ui-v${_callui_version}.tar.gz"
+provides="phosh-${version}_${revision}"
+archs="aarch64"
+
+post_extract() {
+	vsrcextract -C subprojects/gvc "gvc-${_gvc_commit}.tar.gz"
+	vsrcextract -C subprojects/libcall-ui "libcall-ui-v${_callui_version}.tar.gz"
+}
+
+# libphosh-0.45, used by the phrog greeter
+phosh-hybris-devel_package() {
+	# libphosh-0.45.pc requires every library Phosh builds against
+	depends="${sourcepkg}>=${version}_${revision} ${makedepends}"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+		vmove "usr/lib/*.a"
+	}
+}

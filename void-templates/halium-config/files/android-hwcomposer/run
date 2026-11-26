@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start the vendor hwcomposer HAL once the container and APEXes are ready
+exec 2>&1
+sv check lxc-android >/dev/null || exit 1
+lxc-wait -n android -t 30 -s RUNNING || exit 1
+droidian-apex --timeout 90 wait ready || exit 1
+export ANDROID_SERVICE_FORCE_KILL=yes
+export ANDROID_SERVICE="(vendor.hwcomposer-.*|vendor.qti.hardware.display.composer)"
+/usr/lib/halium-wrappers/android-service.sh hwcomposer start || exit 1
+setprop sys.boot_completed 1
+exec pause

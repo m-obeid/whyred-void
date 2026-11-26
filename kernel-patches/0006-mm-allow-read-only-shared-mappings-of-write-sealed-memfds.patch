@@ -1,0 +1,171 @@
+From: omori <69859290+m-obeid@users.noreply.github.com>
+Subject: [PATCH] mm: allow read-only shared mappings of write-sealed memfds
+
+Backport of the Linux 6.7 series by Lorenzo Stoakes:
+  e8e17ee90eaf mm: drop the assumption that VM_SHARED always implies writable
+  28464bbb2ddc mm: update memfd seal write check to include F_SEAL_WRITE
+  158978945f31 mm: perform the mapping_map_writable() check after call_mmap()
+
+Before it, any MAP_SHARED mapping of an F_SEAL_WRITE memfd fails with
+EPERM, even PROT_READ. glycin (Loupe, GNOME image loading) shares
+decoded frames as write-sealed memfds and maps them shared read-only,
+so every image failed with "Failed to allocate memory: os error 1".
+
+Only VM_SHARED mappings that may become writable now count in
+i_mmap_writable. shmem_mmap() drops VM_MAYWRITE on write-sealed memfds,
+and mmap_region() checks writability after ->mmap() so that takes effect.
+---
+diff --git a/include/linux/mm.h b/include/linux/mm.h
+index 5065a5f19..55f43bd41 100644
+--- a/include/linux/mm.h
++++ b/include/linux/mm.h
+@@ -556,6 +556,17 @@ static inline void vma_init(struct vm_area_struct *vma, struct mm_struct *mm)
+ 	INIT_LIST_HEAD(&vma->anon_vma_chain);
+ }
+ 
++static inline bool is_shared_maywrite(vm_flags_t vm_flags)
++{
++	return (vm_flags & (VM_SHARED | VM_MAYWRITE)) ==
++		(VM_SHARED | VM_MAYWRITE);
++}
++
++static inline bool vma_is_shared_maywrite(struct vm_area_struct *vma)
++{
++	return is_shared_maywrite(vma->vm_flags);
++}
++
+ static inline void vma_set_anonymous(struct vm_area_struct *vma)
+ {
+ 	vma->vm_ops = NULL;
+diff --git a/kernel/fork.c b/kernel/fork.c
+index 5cc80d50c..7093406e6 100644
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -521,7 +521,7 @@ static __latent_entropy int dup_mmap(struct mm_struct *mm,
+ 			if (tmp->vm_flags & VM_DENYWRITE)
+ 				atomic_dec(&inode->i_writecount);
+ 			i_mmap_lock_write(mapping);
+-			if (tmp->vm_flags & VM_SHARED)
++			if (vma_is_shared_maywrite(tmp))
+ 				atomic_inc(&mapping->i_mmap_writable);
+ 			flush_dcache_mmap_lock(mapping);
+ 			/* insert tmp into the share list, just after mpnt */
+diff --git a/mm/mmap.c b/mm/mmap.c
+index 6fbeca726..cf817bc33 100644
+--- a/mm/mmap.c
++++ b/mm/mmap.c
+@@ -140,7 +140,7 @@ static void __remove_shared_vm_struct(struct vm_area_struct *vma,
+ {
+ 	if (vma->vm_flags & VM_DENYWRITE)
+ 		atomic_inc(&file_inode(file)->i_writecount);
+-	if (vma->vm_flags & VM_SHARED)
++	if (vma_is_shared_maywrite(vma))
+ 		mapping_unmap_writable(mapping);
+ 
+ 	flush_dcache_mmap_lock(mapping);
+@@ -587,7 +587,7 @@ static void __vma_link_file(struct vm_area_struct *vma)
+ 
+ 		if (vma->vm_flags & VM_DENYWRITE)
+ 			atomic_dec(&file_inode(file)->i_writecount);
+-		if (vma->vm_flags & VM_SHARED)
++		if (vma_is_shared_maywrite(vma))
+ 			atomic_inc(&mapping->i_mmap_writable);
+ 
+ 		flush_dcache_mmap_lock(mapping);
+@@ -1695,6 +1695,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
+ 	int error;
+ 	struct rb_node **rb_link, *rb_parent;
+ 	unsigned long charged = 0;
++	bool writable_file_mapping = false;
+ 
+ 	/* Check against address space limit. */
+ 	if (!may_expand_vm(mm, vm_flags, len >> PAGE_SHIFT)) {
+@@ -1759,12 +1760,6 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
+ 			if (error)
+ 				goto free_vma;
+ 		}
+-		if (vm_flags & VM_SHARED) {
+-			error = mapping_map_writable(file->f_mapping);
+-			if (error)
+-				goto allow_write_and_free_vma;
+-		}
+-
+ 		/* ->mmap() can change vma->vm_file, but must guarantee that
+ 		 * vma_link() below can deny write-access if VM_DENYWRITE is set
+ 		 * and map writably if VM_SHARED is set. This usually means the
+@@ -1775,6 +1770,18 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
+ 		if (error)
+ 			goto unmap_and_free_vma;
+ 
++		/*
++		 * Check after ->mmap(), which may clear VM_MAYWRITE, so that a
++		 * write-sealed memfd can still be mapped shared and read-only.
++		 */
++		if (vma_is_shared_maywrite(vma)) {
++			error = mapping_map_writable(file->f_mapping);
++			if (error)
++				goto close_and_free_vma;
++
++			writable_file_mapping = true;
++		}
++
+ 		/* Can addr have changed??
+ 		 *
+ 		 * Answer: Yes, several device drivers can do it in their
+@@ -1797,7 +1804,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
+ 	vma_link(mm, vma, prev, rb_link, rb_parent);
+ 	/* Once vma denies write, undo our temporary denial count */
+ 	if (file) {
+-		if (vm_flags & VM_SHARED)
++		if (writable_file_mapping)
+ 			mapping_unmap_writable(file->f_mapping);
+ 		if (vm_flags & VM_DENYWRITE)
+ 			allow_write_access(file);
+@@ -1832,15 +1839,17 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
+ 
+ 	return addr;
+ 
++close_and_free_vma:
++	if (vma->vm_ops && vma->vm_ops->close)
++		vma->vm_ops->close(vma);
+ unmap_and_free_vma:
+ 	vma->vm_file = NULL;
+ 	fput(file);
+ 
+ 	/* Undo any partial mapping done by a device driver. */
+ 	unmap_region(mm, vma, prev, vma->vm_start, vma->vm_end);
+-	if (vm_flags & VM_SHARED)
++	if (writable_file_mapping)
+ 		mapping_unmap_writable(file->f_mapping);
+-allow_write_and_free_vma:
+ 	if (vm_flags & VM_DENYWRITE)
+ 		allow_write_access(file);
+ free_vma:
+diff --git a/mm/shmem.c b/mm/shmem.c
+index 404902da5..4eb98e1b3 100644
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -2249,18 +2249,18 @@ static int shmem_mmap(struct file *file, struct vm_area_struct *vma)
+ {
+ 	struct shmem_inode_info *info = SHMEM_I(file_inode(file));
+ 
+-	if (info->seals & F_SEAL_FUTURE_WRITE) {
++	if (info->seals & (F_SEAL_WRITE | F_SEAL_FUTURE_WRITE)) {
+ 		/*
+ 		 * New PROT_WRITE and MAP_SHARED mmaps are not allowed when
+-		 * "future write" seal active.
++		 * write seals are active.
+ 		 */
+ 		if ((vma->vm_flags & VM_SHARED) && (vma->vm_flags & VM_WRITE))
+ 			return -EPERM;
+ 
+ 		/*
+-		 * Since the F_SEAL_FUTURE_WRITE seals allow for a MAP_SHARED
+-		 * read-only mapping, take care to not allow mprotect to revert
+-		 * protections.
++		 * Since an F_SEAL_[FUTURE_]WRITE sealed memfd can be mapped as
++		 * MAP_SHARED and read-only, take care to not allow mprotect to
++		 * revert protections.
+ 		 */
+ 		vma->vm_flags &= ~(VM_MAYWRITE);
+ 	}

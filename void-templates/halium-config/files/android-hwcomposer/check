@@ -1,0 +1,2 @@
+#!/bin/sh
+[ -e /run/android-service/hwcomposer-stamp ]

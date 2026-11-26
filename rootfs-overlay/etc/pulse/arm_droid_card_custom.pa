@@ -1,0 +1,6 @@
+# whyred: 48 kHz, virtual voice stream, legacy set_parameters so volume works (from kyoma's Droidian port)
+# whyred-audio-policy.xml is the vendor policy with the built-in mics added to the primary input route
+# Without them the source falls back to the FM tuner input, which fails and delivers audio at a tenth of real time
+.ifexists module-droid-card.so
+load-module module-droid-card rate=48000 voice_virtual_stream=true use_legacy_stream_set_parameters=true config=/etc/pulse/whyred-audio-policy.xml
+.endif

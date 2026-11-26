@@ -1,0 +1,21 @@
+pipewire pool: run a graph cycle when a driving sink has no free buffer
+
+A driving pipewiresink gets its returned buffers back only when its
+graph cycles, and it starts a cycle after sending a buffer. After the
+consumer reconnects the sink can hold no free buffer at all, then it
+waits forever. Wait in short steps and trigger a cycle in between.
+
+--- a/src/gst/gstpipewirepool.c
++++ b/src/gst/gstpipewirepool.c
+@@ -277,7 +277,10 @@
+     }
+ 
+     GST_WARNING_OBJECT (pool, "failed to dequeue buffer: %s", strerror(errno));
+-    g_cond_wait (&p->cond, GST_OBJECT_GET_LOCK (pool));
++    if (!g_cond_wait_until (&p->cond, GST_OBJECT_GET_LOCK (pool),
++            g_get_monotonic_time () + 50 * G_TIME_SPAN_MILLISECOND) &&
++        pw_stream_is_driving (s->pwstream))
++      pw_stream_trigger_process (s->pwstream);
+   }
+ 
+   data = b->user_data;

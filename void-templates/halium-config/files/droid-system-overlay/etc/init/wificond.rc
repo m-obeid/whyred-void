@@ -1,0 +1,7 @@
+# Disabled: Void's NetworkManager and wpa_supplicant own wlan0, wificond fights them for it
+service wificond /system/bin/wificond
+    class main
+    user wifi
+    group wifi net_raw net_admin
+    capabilities NET_RAW NET_ADMIN
+    disabled

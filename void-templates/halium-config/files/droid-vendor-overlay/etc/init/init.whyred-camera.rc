@@ -1,0 +1,4 @@
+# whyred: vidhance DMBR divides by the gyro sample period, which stays 0 without Android's sensor service
+# The camera provider then dies with SIGFPE as soon as video recording starts
+on post-fs-data
+    setprop persist.vendor.vidhance.dmbr.mode 0

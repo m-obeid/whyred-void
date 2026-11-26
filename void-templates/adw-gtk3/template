@@ -1,0 +1,16 @@
+# Template file for 'adw-gtk3'
+pkgname=adw-gtk3
+version=6.5
+revision=1
+create_wrksrc=yes
+short_desc="Libadwaita look for GTK3 apps, follows the accent color"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-only"
+homepage="https://github.com/lassekongo83/adw-gtk3"
+distfiles="https://github.com/lassekongo83/adw-gtk3/releases/download/v${version}/adw-gtk3v${version}.tar.xz"
+checksum=a81780fadfc432be0fc3d89c4ebb41aa28e4f032d42c36f9789c57dd10cfa41c
+
+do_install() {
+	vmkdir usr/share/themes
+	cp -r adw-gtk3 adw-gtk3-dark ${DESTDIR}/usr/share/themes/
+}

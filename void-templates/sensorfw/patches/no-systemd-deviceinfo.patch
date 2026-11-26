@@ -1,0 +1,51 @@
+Drop the libsystemd readiness notification and Ubuntu Touch deviceinfo lookup
+
+--- a/sensord/sensord.pro
++++ b/sensord/sensord.pro
+@@ -8,7 +8,7 @@
+ CONFIG += console \
+           link_pkgconfig
+ 
+-PKGCONFIG += libsystemd deviceinfo
++# Void has neither libsystemd nor Ubuntu Touch's deviceinfo
+ 
+ SENSORFW_INCLUDEPATHS = .. \
+                         ../include \
+--- a/sensord/main.cpp
++++ b/sensord/main.cpp
+@@ -32,9 +32,7 @@
+ #include <QtCore/QDebug>
+ #include <QSocketNotifier>
+ 
+-#include <systemd/sd-daemon.h>
+ 
+-#include <deviceinfo.h>
+ 
+ #include <unistd.h>
+ #include <signal.h>
+@@ -228,14 +226,6 @@
+         defConfigDir = parser.configDirPath();
+     }
+ 
+-    if (parser.deviceInfo())
+-    {
+-        DeviceInfo *deviceInfo = new DeviceInfo();
+-        if (deviceInfo->contains("sensorfwConfig")) {
+-            defConfigFile = QString::fromStdString(deviceInfo->get("sensorfwConfig",
+-                                                   defConfigFile.toStdString()));
+-        }
+-    }
+ 
+     if (!SensorFrameworkConfig::loadConfig(defConfigFile, defConfigDir))
+     {
+@@ -287,10 +277,6 @@
+         exit(EXIT_FAILURE);
+     }
+ 
+-    if (parser.notifySystemd())
+-    {
+-        sd_notify(0, "READY=1");
+-    }
+ 
+     SignalNotifier *signalNotifier = new SignalNotifier();
+     int ret = app.exec();

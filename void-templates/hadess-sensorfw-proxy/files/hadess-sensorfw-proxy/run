@@ -1,0 +1,7 @@
+#!/bin/sh
+# Serve net.hadess.SensorProxy (iio-sensor-proxy's API, used by Phosh) from sensorfw
+exec 2>&1
+sv check sensorfwd >/dev/null || exit 1
+# The proxy loads sensorfw plugins once at start and never retries, so wait until sensorfwd serves D-Bus
+busctl --system status com.nokia.SensorService >/dev/null 2>&1 || { sleep 2; exit 1; }
+exec hadess-sensorfw-proxy

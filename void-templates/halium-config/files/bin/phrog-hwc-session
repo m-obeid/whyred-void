@@ -1,0 +1,23 @@
+#!/bin/bash
+# Start the phrog greeter on the Android hwcomposer, called by greetd as _greeter
+. /etc/profile.d/zz-hybris-ld.sh
+export LD_PRELOAD=libtls-padding.so
+export WLR_BACKENDS=hwcomposer,libinput
+export EGL_PLATFORM=hwcomposer
+export WLR_HWC_SKIP_VERSION_CHECK=1
+# Squeekboard and the OSK stub only show in Phosh desktops
+export XDG_CURRENT_DESKTOP=Phrog:Phosh:GNOME
+export GNOME_SESSION_AUTOSTART_DIR=/usr/share/phrog/autostart:/etc/phrog/autostart
+# phrog takes the first session file per name, ours starts Phosh with the hybris setup
+export XDG_DATA_DIRS=/usr/share/halium-config:/usr/local/share:/usr/share
+# feedbackd would autospawn PulseAudio, which outlives the greeter and holds the audio HAL
+export PULSE_CLIENTCONFIG=/usr/share/halium-config/pulse-greeter-client.conf
+
+PHOC_INI=/etc/phosh/phoc.ini
+[ -f "$PHOC_INI" ] || PHOC_INI=/usr/share/phosh/phoc.ini
+
+# greetd drops greeter output, send it to syslog
+exec > >(logger -t phrog) 2>&1
+# The login shell sets the client side EGL platform, as in phosh-session
+exec dbus-run-session -- phoc -S -C "$PHOC_INI" \
+	-E "bash -lc 'exec gnome-session --disable-acceleration-check --session=phrog'"

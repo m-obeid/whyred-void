@@ -1,0 +1,33 @@
+# Template file for 'adwaita-colors-icon-theme'
+# whyred: Adwaita-<accent> icon themes layered over MoreWaita, adw-accent-sync picks the one matching the accent color
+pkgname=adwaita-colors-icon-theme
+version=2.6
+revision=1
+wrksrc="Adwaita-Colors-${version}"
+hostmakedepends="adwaita-icon-theme morewaita-icon-theme"
+depends="adwaita-icon-theme morewaita-icon-theme"
+short_desc="Adwaita icon theme variants in each GNOME accent color"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-only"
+homepage="https://github.com/dpejoh/Adwaita-colors"
+distfiles="https://github.com/dpejoh/Adwaita-colors/archive/refs/tags/v${version}.tar.gz>Adwaita-colors-${version}.tar.gz"
+checksum=8a25304dd641cdf3f096ec94d6b47dd7184aac8efb64a9995629cf3165dc8790
+gtk_iconcache_dirs="/usr/share/icons/Adwaita-blue /usr/share/icons/Adwaita-teal
+ /usr/share/icons/Adwaita-green /usr/share/icons/Adwaita-yellow
+ /usr/share/icons/Adwaita-orange /usr/share/icons/Adwaita-red
+ /usr/share/icons/Adwaita-pink /usr/share/icons/Adwaita-purple
+ /usr/share/icons/Adwaita-slate"
+
+do_install() {
+	local home=${wrksrc}/.home
+	local icons=${home}/.local/share/icons
+
+	mkdir -p ${icons}
+	# setup builds the variants from the system Adwaita, morewaita.sh finds them in HOME and makes MoreWaita their first parent
+	HOME=${home} bash ./setup -i -f -p ${icons}
+	HOME=${home} bash ./morewaita.sh
+	rm -f ${icons}/*/icon-theme.cache
+	vmkdir usr/share/icons
+	cp -r ${icons}/Adwaita-* ${DESTDIR}/usr/share/icons/
+	vlicense LICENSE
+}

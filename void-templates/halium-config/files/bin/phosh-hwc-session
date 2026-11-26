@@ -1,0 +1,11 @@
+#!/bin/sh
+# Start Phosh on the Android hwcomposer, called by greetd
+. /etc/profile.d/zz-hybris-ld.sh
+export LD_PRELOAD=libtls-padding.so
+export WLR_BACKENDS=hwcomposer,libinput
+export EGL_PLATFORM=hwcomposer
+export WLR_HWC_SKIP_VERSION_CHECK=1
+export XDG_CURRENT_DESKTOP=Phosh:GNOME
+dbus-run-session -- phosh-session
+# PulseAudio outlives the session bus, a stale daemon keeps the audio HAL streams open
+pkill -u "$(id -u)" -x pulseaudio

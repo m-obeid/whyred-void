@@ -1,0 +1,25 @@
+# Template file for 'gst-droid'
+pkgname=gst-droid
+version=0.20201104.0
+revision=4
+_commit=946765bb0ae745764faf33540467ebd318f14129
+build_style=meson
+hostmakedepends="pkg-config glib-devel orc"
+makedepends="droidmedia libhybris-devel nemo-gst-interfaces-devel gstreamer1-devel
+ gst-plugins-base1-devel gst-plugins-bad1-devel libexif-devel orc-devel"
+short_desc="GStreamer elements using the Android camera and codecs (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="LGPL-2.1-or-later"
+homepage="https://github.com/droidian/gst-droid"
+distfiles="https://github.com/droidian/gst-droid/archive/${_commit}.tar.gz>gst-droid-${_commit}.tar.gz"
+checksum=a66dbd76534e14b03df26f7dffe7e6a507d299e79807e2afd87fcbf2ba058736
+
+gst-droid-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision}"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+	}
+}

@@ -1,0 +1,12 @@
+--- a/panels/display/cc-display-settings.c	2026-10-21 03:46:44.878473912 +0200
++++ b/panels/display/cc-display-settings.c	2026-10-21 03:46:44.892805957 +0200
+@@ -770,7 +770,8 @@
+ static void
+ on_enabled_row_active_changed_cb (CcDisplaySettings *self)
+ {
+-  if (self->updating)
++  /* Phosh replaces the config while the row is frozen, the thaw then fires with no monitor */
++  if (self->updating || !self->selected_output)
+     return;
+ 
+   cc_display_monitor_set_active (self->selected_output,

@@ -1,0 +1,22 @@
+# Template file for 'phoc-hybris'
+pkgname=phoc-hybris
+version=0.47.0
+revision=1
+_commit=7e682c63765665206b7a433e3ac06dc8c354f7c5
+build_style=meson
+configure_args="-Dembed-wlroots=disabled -Dtests=false -Dman=false
+ -Dgtk_doc=false -Dxwayland=enabled"
+hostmakedepends="pkg-config glib-devel wayland-devel gettext"
+makedepends="wlroots0.17-hybris-devel gmobile-devel gnome-desktop-devel
+ gsettings-desktop-schemas-devel libinput-devel eudev-libudev-devel
+ libdrm-devel pixman-devel wayland-devel wayland-protocols
+ libxkbcommon-devel libglvnd-devel libxcb-devel xcb-util-wm-devel"
+depends="gsettings-desktop-schemas xorg-server-xwayland"
+short_desc="Wayland compositor for mobile phones, Android hwcomposer variant (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/phoc"
+distfiles="https://github.com/droidian/phoc/archive/${_commit}.tar.gz"
+checksum=22acaa379eba7bba85d56579893dcd4cfb68fb0949083ca387122ba77c402276
+provides="phoc-${version}_${revision}"
+archs="aarch64"

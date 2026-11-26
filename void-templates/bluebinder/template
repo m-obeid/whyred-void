@@ -1,0 +1,25 @@
+# Template file for 'bluebinder'
+pkgname=bluebinder
+version=1.0.1
+revision=1
+_commit=cec1d04c449fad5696bcd8091117242b7038c05d
+build_style=gnu-makefile
+make_build_args="USE_SYSTEMD=0"
+hostmakedepends="pkg-config"
+makedepends="libgbinder-devel glib-devel libbluetooth-devel"
+depends="bluez halium-wrappers"
+short_desc="Proxy for Android binder Bluetooth HALs through vhci (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-2.0-or-later"
+homepage="https://github.com/droidian/bluebinder"
+distfiles="https://github.com/droidian/bluebinder/archive/${_commit}.tar.gz>bluebinder-${_commit}.tar.gz"
+checksum=b5a3047fc7778883d0c60134e29d82351a457cca47d3335a50a526018cc39cc4
+
+pre_build() {
+	vsed -i Makefile -e 's/`pkg-config /`$(PKG_CONFIG) /'
+}
+
+do_install() {
+	vbin bluebinder
+	vsv bluebinder
+}

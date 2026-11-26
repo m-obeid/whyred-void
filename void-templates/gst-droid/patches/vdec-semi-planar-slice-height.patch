@@ -1,0 +1,16 @@
+Some decoders (the whyred VP9 one) report OMX_COLOR_FormatYUV420SemiPlanar with the chroma plane
+right after height rows, not 16-aligned rows, so the 16-row assumption reads past the buffer end
+
+--- a/gst/droidcodec/gstdroidvdec.c
++++ b/gst/droidcodec/gstdroidvdec.c
+@@ -238,6 +238,10 @@
+   gint top = dec->crop_rect.top;
+   gint left = dec->crop_rect.left;
+ 
++  /* Trust the buffer size when it cannot hold 16-aligned planes */
++  if ((gsize) stride * slice_height * 3 / 2 > in->size)
++    slice_height = height;
++
+   guint8 *y = in->data + (top * stride) + left;
+   guint8 *uv = in->data + (stride * slice_height) + (top * stride / 2) + left;
+ 

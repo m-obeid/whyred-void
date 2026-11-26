@@ -1,0 +1,19 @@
+# Template file for 'flashlightd'
+pkgname=flashlightd
+version=0.0.0.20240115
+revision=1
+_commit=f8c629779db2a399a86619b805aa8d410942d1e1
+build_style=meson
+hostmakedepends="pkg-config vala glib-devel"
+makedepends="glib-devel gstreamer1-devel"
+short_desc="Flashlight D-Bus service used by Phosh on Android devices (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/flashlightd"
+distfiles="https://github.com/droidian/flashlightd/archive/${_commit}.tar.gz>flashlightd-${_commit}.tar.gz"
+checksum=22e2ea97b186e4636bf7699c1afe8a5b26e76675ddd42b66fb10782e195f7c95
+
+post_install() {
+	# Droidian starts it as a systemd user unit, here the session bus activates it
+	vinstall ${FILESDIR}/org.droidian.Flashlightd.service 644 usr/share/dbus-1/services
+}

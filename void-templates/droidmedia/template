@@ -1,0 +1,15 @@
+# Template file for 'droidmedia'
+# Linux side only: a static shim that loads the Android libdroidmedia.so through libhybris
+pkgname=droidmedia
+version=0.20201221.0
+revision=2
+_commit=8bdc6d8ad1459da65627d35fe32765a26b2b3414
+build_style=meson
+# A static LTO archive loses its code once xbps-src strips it
+configure_args="-Db_lto=false"
+short_desc="Android media wrapper, hybris loader and headers (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="Apache-2.0"
+homepage="https://github.com/droidian/droidmedia"
+distfiles="https://github.com/droidian/droidmedia/archive/${_commit}.tar.gz>droidmedia-${_commit}.tar.gz"
+checksum=ed036b2fc08ba5ccc0f06e6cee64256d4d1b895f1929afe68a5d47d13c42c38a

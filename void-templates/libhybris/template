@@ -1,0 +1,63 @@
+# Template file for 'libhybris'
+pkgname=libhybris
+version=0.0.5.81
+revision=6
+_commit=9cfe3f583156881f5971b158011a197ca5a0f6df
+build_wrksrc=hybris
+build_style=gnu-configure
+configure_args="--with-android-headers=${XBPS_CROSS_BASE}/usr/include/android
+ --enable-wayland --enable-property-cache --enable-experimental
+ --enable-glvnd --enable-clicd --enable-arch=arm64
+ --enable-mali-quirks --enable-adreno-quirks"
+hostmakedepends="autoconf automake libtool pkg-config wayland-devel python3"
+makedepends="android-headers wayland-devel libglvnd-devel libX11-devel
+ libxcb-devel libXext-devel OpenCL-Headers Vulkan-Headers"
+short_desc="Use bionic-based Android hardware drivers on glibc systems (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="Apache-2.0"
+homepage="https://github.com/droidian/libhybris"
+distfiles="https://github.com/droidian/libhybris/archive/${_commit}.tar.gz"
+checksum=d8265315a9540eca30a193db9ebd27bc9c8d7044fe8e6a23786811a856b42294
+archs="aarch64"
+# The Vulkan wrapper loads the NV CUDA functions, current headers only declare them as beta
+CFLAGS="-DVK_ENABLE_BETA_EXTENSIONS"
+
+pre_configure() {
+	autoreconf -fi
+}
+
+post_install() {
+	# The Adreno OpenCL bridge crashes the ocl-icd loader during platform discovery,
+	# which takes down any program that probes OpenCL (fastfetch, clinfo)
+	rm ${DESTDIR}/etc/OpenCL/vendors/libhybris.icd
+	# Clash with Void's libcamera-devel and ocl-icd-devel
+	rm ${DESTDIR}/usr/lib/libcamera.so ${DESTDIR}/usr/lib/pkgconfig/libcamera.pc
+	rm ${DESTDIR}/usr/lib/pkgconfig/OpenCL.pc
+	# Khronos headers come from libglvnd-devel, keep only the hybris ones
+	rm -r ${DESTDIR}/usr/include/GLES ${DESTDIR}/usr/include/GLES2 \
+		${DESTDIR}/usr/include/GLES3 ${DESTDIR}/usr/include/KHR
+	rm ${DESTDIR}/usr/include/EGL/egl.h ${DESTDIR}/usr/include/EGL/eglext.h \
+		${DESTDIR}/usr/include/EGL/eglplatform.h ${DESTDIR}/usr/include/EGL/eglmesaext.h
+	# The Vulkan wrapper is a whole libvulkan, keep it beside Void's loader and enable it per app
+	vmkdir usr/lib/libhybris-vulkan
+	mv ${DESTDIR}/usr/lib/libvulkan.so* ${DESTDIR}/usr/lib/libhybris-vulkan/
+}
+
+libhybris-vulkan_package() {
+	depends="${sourcepkg}>=${version}_${revision}"
+	short_desc+=" - Vulkan wrapper"
+	pkg_install() {
+		vmove usr/lib/libhybris-vulkan
+		vmove "usr/lib/libhybris/vulkanplatform_*"
+	}
+}
+
+libhybris-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} android-headers libglvnd-devel"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+	}
+}

@@ -1,0 +1,11 @@
+--- a/hals/meson.build	2026-10-21 00:26:56.743260647 +0200
++++ b/hals/meson.build	2026-10-21 00:26:56.744603428 +0200
+@@ -13,7 +13,7 @@
+ )
+ 
+ 
+-systemd = dependency('systemd')
++systemd = dependency('systemd', required: false)
+ if systemd.found()
+   systemd_unit_dir = systemd.get_variable(pkgconfig: 'systemdsystemunitdir')
+ 

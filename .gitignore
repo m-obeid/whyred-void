@@ -1,0 +1,4 @@
+# Large sources, downloads and build output
+src/
+downloads/
+build/

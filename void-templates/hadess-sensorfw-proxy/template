@@ -1,0 +1,20 @@
+# Template file for 'hadess-sensorfw-proxy'
+pkgname=hadess-sensorfw-proxy
+version=0.0.0.20250215
+revision=3
+_commit=309fff057e3f0ebbb3c1caa8f270696ddb800fdd
+build_style=cmake
+hostmakedepends="pkg-config qt5-qmake qt5-host-tools"
+makedepends="qt5-devel glib-devel libgudev-devel"
+# iio-sensor-proxy provides the net.hadess.SensorProxy D-Bus policy, its own service stays off
+depends="sensorfw iio-sensor-proxy"
+short_desc="iio-sensor-proxy D-Bus API on top of sensorfw (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="GPL-3.0-or-later"
+homepage="https://github.com/droidian/hadess-sensorfw-proxy"
+distfiles="https://github.com/droidian/hadess-sensorfw-proxy/archive/${_commit}.tar.gz>hadess-sensorfw-proxy-${_commit}.tar.gz"
+checksum=e1a73cbdcfc2e2be8d6755403be6f9bd30a7a9e8f66860f3db1fbd3ef994781a
+
+post_install() {
+	vsv hadess-sensorfw-proxy
+}

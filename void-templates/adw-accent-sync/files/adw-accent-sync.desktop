@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Accent color sync
+Exec=adw-accent-sync
+NoDisplay=true
+X-GNOME-Autostart-Phase=Initialization

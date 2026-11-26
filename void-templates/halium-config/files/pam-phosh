@@ -1,0 +1,6 @@
+#%PAM-1.0
+# Phosh lock screen unlock; the PIN also creates and unlocks the login keyring, since
+# greetd's autologin never sees a password
+auth       include    system-auth
+auth       optional   pam_gnome_keyring.so
+account    include    system-auth

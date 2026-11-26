@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Camera PipeWire source
+Comment=Publishes the Android camera to PipeWire for portal camera apps
+Exec=whyred-camera-pipewire
+Type=Application
+NoDisplay=true
+X-GNOME-Autostart-Phase=Applications

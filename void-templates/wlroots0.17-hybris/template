@@ -1,0 +1,40 @@
+# Template file for 'wlroots0.17-hybris'
+pkgname=wlroots0.17-hybris
+version=0.17.4
+revision=2
+_commit=e7f6be5105b009a025b033ab696c34b287011156
+build_style=meson
+configure_args="-Dexamples=false -Dwerror=false -Db_ndebug=false
+ -Dbackends=hwcomposer,drm,libinput,x11 -Ddroidian-extensions=true"
+hostmakedepends="pkg-config wayland-devel glslang hwids"
+_devel_depends="libhybris-devel libdroid-devel libgbm-devel libglvnd-devel libseat-devel
+ eudev-libudev-devel libdrm-devel libinput-devel libxkbcommon-devel
+ pixman-devel wayland-devel wayland-protocols vulkan-loader-devel
+ xcb-util-errors-devel xcb-util-wm-devel xcb-util-renderutil-devel
+ libdisplay-info-devel libliftoff-devel"
+makedepends="${_devel_depends}
+ libxcb-devel xcb-util-cursor-devel xcb-util-devel xcb-util-image-devel
+ xcb-util-keysyms-devel xcb-util-xrm-devel xorg-server-xwayland"
+short_desc="Modular Wayland compositor library 0.17 with Android hwcomposer backend (Droidian)"
+maintainer="omori <69859290+m-obeid@users.noreply.github.com>"
+license="MIT"
+homepage="https://github.com/droidian/wlroots"
+distfiles="https://github.com/droidian/wlroots/archive/${_commit}.tar.gz"
+checksum=dc6e7ff9643ebcea1a465e65c4f6732dffa7c328f15112144a11f8380b90930b
+archs="aarch64"
+# Droidian bumped the soname to 12a, which xbps does not detect on its own
+shlib_provides="libwlroots.so.12a"
+
+post_install() {
+	vlicense LICENSE
+}
+
+wlroots0.17-hybris-devel_package() {
+	depends="${sourcepkg}>=${version}_${revision} ${_devel_depends}"
+	short_desc+=" - development files"
+	pkg_install() {
+		vmove usr/include
+		vmove usr/lib/pkgconfig
+		vmove "usr/lib/*.so"
+	}
+}

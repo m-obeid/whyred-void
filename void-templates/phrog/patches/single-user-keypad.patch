@@ -1,0 +1,13 @@
+--- a/src/lockscreen.rs
++++ b/src/lockscreen.rs
+@@ -148,7 +148,9 @@
+                 let user_count = usp.imp().box_users.children().len();
+                 let session_count = shell.sessions().map_or(0, |s| s.n_items());
+                 // If there's only one user and one session, set the default + active page to the keypad.
+-                if session_count == 1 && user_count == 1 {
++                // whyred: also when the single user has a remembered session, extra sessions stay reachable by swiping back
++                let last_session = gio::Settings::new("mobi.phosh.phrog").string("last-session");
++                if user_count == 1 && (session_count == 1 || !last_session.is_empty()) {
+                     self_obj.set_page(LockscreenPage::Unlock);
+                 }
+             }));

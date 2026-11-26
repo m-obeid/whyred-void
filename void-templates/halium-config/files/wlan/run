@@ -1,0 +1,12 @@
+#!/bin/sh
+# Start the qcacld Wi-Fi driver once Android has booted the WLAN firmware
+exec 2>&1
+sv check android-hwcomposer >/dev/null || exit 1
+modprobe wlan || exit 1
+for i in $(seq 1 30); do
+	[ -e /sys/class/net/wlan0 ] && exec pause
+	[ -e /dev/wlan ] && echo ON > /dev/wlan 2>/dev/null
+	sleep 2
+done
+echo "wlan0 did not appear"
+exit 1

@@ -1,0 +1,16 @@
+pipewiresink: keep timestamps when copying raw video into the pool
+
+The raw video branch copies only the pixels, so every frame after the
+first reaches PipeWire without a PTS and muxers such as qtmux fail with
+"Buffer has no PTS". The other branch already copies the metadata.
+
+--- a/src/gst/gstpipewiresink.c
++++ b/src/gst/gstpipewiresink.c
+@@ -1090,6 +1090,7 @@
+           GST_ERROR_OBJECT(pwsink, "Failed to copy the frame");
+           return GST_FLOW_ERROR;
+         }
++        gst_buffer_copy_into(b, buffer, GST_BUFFER_COPY_METADATA, 0, -1);
+       } else {
+         gst_buffer_map (b, &info, GST_MAP_WRITE);
+         gsize extract_size = (buf_size <= info.maxsize) ? buf_size: info.maxsize;
