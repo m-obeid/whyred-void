@@ -3,6 +3,9 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 SIZE=${SIZE:-16G}
+# SSH_KEY: public key for root (default ~/.ssh/id_ed25519.pub). SSH_KEY=none builds an image without one.
+SSH_KEY=${SSH_KEY:-$HOME/.ssh/id_ed25519.pub}
+if [ "$SSH_KEY" = none ]; then KEYMOUNT=""; else KEYMOUNT="-v $SSH_KEY:/sshkey.pub:ro"; fi
 PKGS="base-voidstrap glibc-locales eudev dbus elogind polkit NetworkManager
  openssh chrony busybox dnsmasq socklog-void lxc greetd
  libhybris halium-wrappers droidian-apex-manager halium-config android-system-gsi-34
@@ -22,7 +25,7 @@ docker run --rm --privileged \
   -v "$ROOT/build:/build" \
   -v "$ROOT/build/xbps-cache:/var/cache/xbps" \
   -v "$ROOT/rootfs-overlay:/overlay:ro" \
-  -v "$HOME/.ssh/id_ed25519.pub:/sshkey.pub:ro" \
+  $KEYMOUNT \
   -e PKGS="$PKGS" -e SIZE="$SIZE" -e HOST_UID="$(id -u)" -e HOST_GID="$(id -g)" \
   whyred-void-build sh -ec '
 R=/build/rootfs/tree
@@ -36,12 +39,12 @@ XBPS_ARCH=aarch64 xbps-install -S -y -U -r "$R" \
   $PKGS
 
 # Device overlay, mount points and kernel modules
-# The overlay is owned by the host user; uid 1000 on the phone is Android's system user
+# The overlay is owned by the host user; uid 1000 on the phone is the Android system user
 tar -C /overlay --owner=0 --group=0 -cf - . | tar -C "$R" -xpf -
 mkdir -p "$R/android" "$R/userdata" "$R/vendor" "$R/apex" "$R/mnt/vendor/persist" \
   "$R/var/lib/lxc/android/rootfs"
 cp -a /build/modules/lib/modules "$R/usr/lib/"
-# Built as the host user; uid 1000 on the phone is Android's system user
+# Built as the host user; uid 1000 on the phone is the Android system user
 chown -R root:root "$R/usr/lib/modules"
 
 # Halium layout: Android libraries are looked up under /system
@@ -50,7 +53,7 @@ ln -sfn /android/system "$R/system"
 echo whyred > "$R/etc/hostname"
 sed -i "s/^#en_US.UTF-8/en_US.UTF-8/" "$R/etc/default/libc-locales"
 install -d -m 700 "$R/root/.ssh"
-install -m 600 /sshkey.pub "$R/root/.ssh/authorized_keys"
+if [ -e /sshkey.pub ]; then install -m 600 /sshkey.pub "$R/root/.ssh/authorized_keys"; fi
 
 # Services
 SV="$R/etc/runit/runsvdir/default"
