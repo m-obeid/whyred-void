@@ -30,3 +30,5 @@ libphosh-0.45.so.0 phosh-hybris-0.50.1_2
 libgstnemointerfaces-1.0.so.0 nemo-gst-interfaces-0.20200911.0_1
 libgstnemometa-1.0.so.0 nemo-gst-interfaces-0.20200911.0_1
 libgstdroid-1.0.so.0 gst-droid-0.20201104.0_1
+libpulsecommon-17.0.so libpulseaudio-17.0_1
+libpulsecore-17.0.so libpulseaudio-17.0_1

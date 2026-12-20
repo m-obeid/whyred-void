@@ -1,10 +1,10 @@
 # Template file for 'pulseaudio-modules-droid'
 pkgname=pulseaudio-modules-droid
 version=14.2.103
-revision=2
+revision=3
 _commit=935726a4390dd61a81336a4185ed7fc4ea915699
 # Must match Void's pulseaudio exactly, the modules use the internal pulsecore API
-_pa_version=16.1
+_pa_version=17.0
 build_style=meson
 configure_args="-Dmodlibexecdir=/usr/lib/pulseaudio/modules"
 hostmakedepends="pkg-config"
@@ -18,7 +18,7 @@ homepage="https://github.com/droidian/pulseaudio-modules-droid-modern"
 distfiles="https://github.com/droidian/pulseaudio-modules-droid-modern/archive/${_commit}.tar.gz
  https://freedesktop.org/software/pulseaudio/releases/pulseaudio-${_pa_version}.tar.xz"
 checksum="d5996d66e45380abcb67ea6280223d2c566b4b30ced33c52205340d752ef8d16
- 8eef32ce91d47979f95fd9a935e738cd7eb7463430dabc72863251751e504ae4"
+ 053794d6671a3e397d849e478a80b82a63cb9d8ca296bd35b73317bb5ceb87b5"
 skip_extraction="pulseaudio-${_pa_version}.tar.xz"
 archs="aarch64"
 

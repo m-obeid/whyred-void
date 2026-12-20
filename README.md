@@ -21,20 +21,57 @@ This phone also serves as the base for [ios-whyred](https://github.com/m-obeid/i
 | `docker/` | Build containers: `kernel-build` (Debian, clang) and `void-build` (Void) |
 | `tools/` | Build, flash and phone helper scripts, plus small test programs |
 
+## Install a release
+
+The [releases](https://github.com/m-obeid/whyred-void/releases) hold ready images, so you need no build:
+
+| File | What |
+| --- | --- |
+| `boot.img` | Kernel and Halium initramfs |
+| `userdata.simg.xz` | The Void root image inside an ext4 `userdata`, as an Android sparse image, xz compressed |
+| `vendor.img.xz` | The vendor partition from the LineageOS 21 build below. Halium mounts it for the Android drivers |
+| `lineage-21.0-20260913-UNOFFICIAL-whyred.zip` | The LineageOS 21 build by kveld9 the vendor image comes from (mirrored, the original is gone) |
+
+Status of the first release (2026-12-20): built from Void's packages of that day (PulseAudio 17.0, PipeWire 1.6.12, with pulseaudio-modules-droid and the patched PipeWire rebuilt against them) and not yet flashed to a phone. The phone it comes from still runs the October 2026 packages. Report what works.
+
+You need a whyred with an unlocked bootloader and `fastboot` on a PC. Then, from fastboot (Power + Volume Down). This erases `userdata`:
+
+```sh
+xz -d userdata.simg.xz vendor.img.xz
+fastboot flash vendor vendor.img
+fastboot flash userdata userdata.simg
+fastboot flash boot boot.img
+fastboot reboot
+```
+
+The release images carry no SSH key. The first boot creates the user `phone` with the PIN `1234`, which also works as the SSH password over USB: `ssh phone@10.15.19.82`. Add your key to `/root/.ssh/authorized_keys` with `sudo`, then change the PIN.
+
 ## Sources (not in git)
 
 `src/`, `downloads/` and `build/` stay local. Set them up as follows:
 
 | Path | What |
 | --- | --- |
-| `src/kernel-lineage-21` | [kveld9/android_kernel_xiaomi_sdm660](https://github.com/kveld9/android_kernel_xiaomi_sdm660) at `3bb580895` |
-| `src/void-packages` | [void-linux/void-packages](https://github.com/void-linux/void-packages) at `d2b2a6d4` |
-| `downloads/lineage-21/` | A LineageOS 21 whyred build zip. `vendor.img` is rebuilt from its `vendor.transfer.list` and `vendor.new.dat` with `tools/sdat2img.py` into `downloads/lineage-21/extract/` |
-| `downloads/droidian-apt/` | Debs from the Droidian repository. `linux-initramfs-halium-generic` unpacked under `downloads/droidian-apt/x/linux-initramfs-halium-generic/` |
+| `src/kernel-lineage-21` | [m-obeid/android_kernel_xiaomi_sdm660](https://github.com/m-obeid/android_kernel_xiaomi_sdm660), branch `lineage-21`: a snapshot of kveld9's tree at `3bb5808`, whose original repository is gone |
+| `src/void-packages` | [void-linux/void-packages](https://github.com/void-linux/void-packages) at `f34aac70` |
+| `downloads/lineage-21/` | `lineage-21.0-20260913-UNOFFICIAL-whyred.zip` from the release. `vendor.img` comes out of it with the commands below |
+| `downloads/droidian-apt/` | Debs from the [Droidian staging repository](https://staging.repo.droidian.org) (trixie, arm64). `linux-initramfs-halium-generic` unpacked under `downloads/droidian-apt/x/linux-initramfs-halium-generic/` |
+
+The vendor image:
+
+```sh
+cd downloads/lineage-21
+unzip lineage-21.0-20260913-UNOFFICIAL-whyred.zip vendor.new.dat.br vendor.transfer.list
+brotli -d vendor.new.dat.br
+mkdir -p extract
+python3 ../../tools/sdat2img.py vendor.transfer.list vendor.new.dat extract/vendor.img
+```
 
 The kernel build takes `tas2557_uCDSP.bin` (speaker amp firmware) from the vendor image. The Android GSI and other binaries come from Droidian at build time. None of them are in this repository.
 
 ## Build
+
+The builds run in Docker on an x86_64 Linux PC (aarch64 through qemu-user). Plan for about 60 GB of free disk and several hours for the packages, WebKit alone takes hours.
 
 ```sh
 docker build -t whyred-kernel-build docker/kernel-build
@@ -44,19 +81,22 @@ tools/build-kernel.sh                    # applies kernel-patches/, builds Image
 tools/build-bootimg.sh                   # -> build/boot.img (boot image v0, Halium initramfs)
 
 tools/sync-templates.sh                  # copies void-templates/ into src/void-packages
-tools/xbps-src.sh -a aarch64 pkg NAME    # once per package in void-templates/
+for p in void-templates/*; do              # every template; xbps-src builds dependencies first
+  [ -L "$p" ] || tools/xbps-src.sh -a aarch64 pkg "$(basename "$p")"
+done
 
 tools/build-rootfs.sh                    # -> build/rootfs/rootfs.img (16 GiB ext4)
 tools/build-userdata.sh                  # -> build/userdata.simg (rootfs.img inside an ext4 userdata)
 ```
 
-`build-rootfs.sh` puts your `~/.ssh/id_ed25519.pub` into root's `authorized_keys`.
+`build-rootfs.sh` puts your `~/.ssh/id_ed25519.pub` into root's `authorized_keys` (`SSH_KEY=FILE` picks another key, `SSH_KEY=none` builds without one, as the releases do). The rootfs takes Void's current packages, so after Void updates a library, the templates built against the old one need a rebuild.
 
 ## Install
 
-From fastboot. This erases `userdata`:
+From fastboot. This erases `userdata`. The phone also needs the vendor image (see above) on its `vendor` partition:
 
 ```sh
+fastboot flash vendor downloads/lineage-21/extract/vendor.img
 fastboot flash userdata build/userdata.simg
 fastboot flash boot build/boot.img
 fastboot reboot
