@@ -4,7 +4,7 @@
 
 The phone boots a LineageOS-based 4.19 kernel with the Droidian Halium initramfs. The root filesystem is a Void Linux image. Android 14 (a Droidian GSI) runs in an LXC container and provides the vendor HALs, which Linux programs reach through libhybris: GPU (EGL/GLES and hwcomposer), audio, camera, sensors, Wi-Fi and Bluetooth.
 
-This phone also serves as the base for [ios-whyred](https://github.com/m-obeid/ios-whyred): iOS boots from RAM next to this Linux and keeps its root as a file on the same `userdata`.
+This phone also serves as the base for [ios-whyred](https://github.com/m-obeid/ios-whyred): iOS boots from RAM next to this Linux and keeps its root as a file on the same `userdata`. ios-whyred can also replace this `boot.img` with a [boot menu](https://github.com/m-obeid/ios-whyred#6-boot-menu-optional) that starts this Linux or iOS.
 
 > Hobby project. Flashing `userdata` erases the phone's data. Keep backups of your partitions.
 
